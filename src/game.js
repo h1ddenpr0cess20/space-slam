@@ -4,7 +4,7 @@
  */
 import { SWING } from './captain.js';
 import { BATS } from './bats.js';
-import { FACING, KM, NOVA, contact, deep, multiplier, rangeOf, rank, wrap } from './rules.js';
+import { AIM, FACING, KM, REACH, ZONE, offBy, NOVA, contact, deep, multiplier, rangeOf, rank, wrap } from './rules.js';
 import { LEVELS, LOCKER, SLOTS, better, isOpen, itemOf, medalFor, openItems } from './progress.js';
 import { PITCHES, SECTORS, pitchList } from './sectors.js';
 import { clamp, damp, lerp, smooth, spread } from './util.js';
@@ -19,6 +19,8 @@ export function createGame({ world, ui, sound, input, save }) {
   /** The player's options, as they are now. */
   const opt = () => save.data.settings;
   const cross = V(), muzzle = V(), spot = V(), at0 = V(), eye = V(), look = V(), wantEye = V(), wantLook = V(), a = V(), b = V(), c = V(), dir = V(), side = V(), UP = V(0, 1, 0);
+  /** Where the bat will go, in his own frame: across, and up. */
+  const aim = { x: 0, y: (ZONE.low + ZONE.high) / 2 }, PLANE = -0.5;
   const push = { x: 0, y: 0 }, lens = { fov: 40, roll: 0 };
   let ball = null, flight = null, hit = null, swung = null, stand = V(-0.85, 0, 0), standTo = V(-0.85, 0, 0), levelTo = 0.5, jumping = null, roam = null, lock = null, quiet = false, told = new Set(openItems(save.data));
 
@@ -53,12 +55,8 @@ export function createGame({ world, ui, sound, input, save }) {
     ui.cine(false); ui.broke(); ui.far(null); ui.ring(null);
     comet.hide(); bat.clear();
     captain.play('stance', { ease: 0.5 });
-    const kind = PITCHES[S.pitches[S.pitch]], level = spread(0.12, 0.88);
-    const [sx, sy, sz] = captain.sweetAt(level);
-    const x = spread(-0.24, 0.24);
-    levelTo = level;
-    standTo.set(x + sx, 0, 0);
-    spot.set(x, sy, -sz); out(cross.copy(spot));
+    const kind = PITCHES[S.pitches[S.pitch]];
+    spot.set(spread(-0.24, 0.24), spread(ZONE.low + 0.06, ZONE.high - 0.06), PLANE); out(cross.copy(spot));
     ball = { kind, seconds: kind.time * (1 - S.sector * 0.06) * S.level.pace, u: 0, wind: Math.random() < 0.5 ? -1 : 1, t: 0 };
     swung = null; hit = null; flight = null;
     ui.balls(S.pitch + 1, S.pitches.length);
@@ -77,7 +75,7 @@ export function createGame({ world, ui, sound, input, save }) {
   /** The line of advice under the picture. */
   function advise() {
     const early = S.sector === 0 && S.pitch < 3, last = S.pitch === S.pitches.length - 1 && S.sector + 1 < SECTORS.length, { a: throws } = input.pad.names;
-    if (S.phase === 'pitch') { ui.hint(S.pitch < 2 && S.sector === 0 ? words('Tap the ring as it closes', 'Click the ring as it closes, or press Space', `${throws} as the ring closes`) : ''); return; }
+    if (S.phase === 'pitch') { ui.hint(S.pitch < 2 && S.sector === 0 ? words('Tap the ball\'s ring in the zone as it closes', 'Put your ring on the ball\'s, and click as it closes', `Move your ring onto the ball's with the stick. ${throws} as it closes.`) : ''); return; }
     if (S.phase !== 'ready') return;
     if (S.nova >= 1) ui.hint('Nova ready: this one can break anything');
     else if (last) ui.hint('Last pitch here. The next sector is after this one.');
@@ -115,13 +113,32 @@ export function createGame({ world, ui, sound, input, save }) {
   }
   /** How far he is from facing whoever is throwing. */
   const turned = () => wrap(satellite.around - S.face);
+  /** Has him stand, and hold the bat, to meet a ball at `p`. */
+  function cover(p) {
+    let low = 0, high = 1;
+    for (let i = 0; i < 12; i++) { const m = (low + high) / 2; if (captain.sweetAt(m)[1] > p.y) low = m; else high = m; }
+    levelTo = (low + high) / 2;
+    const [sx, , sz] = captain.sweetAt(levelTo);
+    standTo.set(p.x + sx, 0, PLANE + sz);
+  }
+  const keep = () => { aim.x = clamp(aim.x, -REACH.x, REACH.x); aim.y = clamp(aim.y, REACH.low, REACH.high); };
+  /** Puts the ring under the mouse, or the finger. */
+  function point() {
+    const p = input.pointed();
+    if (!p) return;
+    a.set(p.x / stage.renderer._width * 2 - 1, 1 - p.y / stage.renderer._height * 2, 0.5).unproject(camera).sub(camera.position);
+    out(a, -S.face); out(b.copy(camera.position), -S.face);
+    const k = (PLANE - b.z) / a.z;
+    if (k > 0) { aim.x = b.x + a.x * k; aim.y = b.y + a.y * k; keep(); }
+  }
   function swing(at) {
     if (S.phase !== 'pitch' || swung) return;
-    const aimed = input.aimAt(at);
-    let off = 0;
-    if (aimed) { const p = screen(cross); if (p) off = Math.hypot(p.x - aimed.x, p.y - aimed.y) / perMeter(cross); }
+    if (at === 'pointer') point();
+    const off = offBy(aim, spot, S.level.help);
     const late = ball.t + SWING.contact - ball.seconds;
-    swung = { at: 0, from: ball.u, result: contact(late, off, { combo: S.combo, nova: S.nova >= 1, turned: turned(), bat: S.bat }), late };
+    swung = { at: 0, from: ball.u, result: contact(late, off, { combo: S.combo, nova: S.nova >= 1, turned: turned(), bat: S.bat }), late, off };
+    cover(swung.result ? spot : aim);
+    rock.reticle.flash({ perfect: '#ffd264', good: '#7cff8a', weak: '#ff9a4a' }[swung.result?.kind] ?? '#ff5a5a');
     captain.play('swing', { ease: 0.06 });
     bat.clear();
     sound.swing();
@@ -135,8 +152,8 @@ export function createGame({ world, ui, sound, input, save }) {
     S.combo++;
     S.nova = nova ? 0 : Math.min(1, S.nova + NOVA[kind] * S.bat.nova);
     S.stats.hits++; count('hits'); if (kind === 'perfect') { S.stats.perfect++; count('perfects'); } if (nova) count('novas');
-    ui.mult(multiplier(S.combo)); ui.nova(S.nova); ui.ring(null); ui.aim(null); ui.hint('');
-    ui.call(nova ? 'Nova!' : kind === 'perfect' ? 'Perfect!' : kind === 'good' ? (Math.abs(swung.late) < 0.045 ? 'Great' : swung.late < 0 ? 'Good, early' : 'Good, late') : swung.late < 0 ? 'Too early' : 'Too late', nova ? 'nova' : kind);
+    ui.mult(multiplier(S.combo)); ui.nova(S.nova); ui.ring(null); ui.hint('');
+    ui.call(nova ? 'Nova!' : kind === 'perfect' ? 'Perfect!' : kind === 'good' ? (Math.abs(swung.late) < 0.045 ? 'Good' : swung.late < 0 ? 'Good, early' : 'Good, late') : swung.late < 0 ? 'Too early' : 'Too late', nova ? 'nova' : kind);
     sound.crack(name, S.bat.ring, S.bat.fire === 'nuclear');
     ui.cine(true);
     comet.ignite(name === 'weak' ? 'weak' : name);
@@ -175,7 +192,7 @@ export function createGame({ world, ui, sound, input, save }) {
   function miss() {
     S.combo = 0; S.stats.misses++;
     ui.mult(1); ui.ring(null); ui.hint('');
-    ui.call(swung ? (Math.abs(turned()) > FACING.weak ? 'Wrong way!' : swung.late < 0 ? 'Way early' : 'Way late') : 'Watched it', 'miss');
+    ui.call(swung ? (Math.abs(turned()) > FACING.weak ? 'Wrong way!' : swung.off > AIM.weak ? (Math.abs(aim.y - spot.y) > Math.abs(aim.x - spot.x) ? (aim.y > spot.y ? 'Swung over it' : 'Swung under it') : aim.x > spot.x ? 'Too far outside' : 'Too far inside') : swung.late < 0 ? 'Way early' : 'Way late') : 'Watched it', 'miss');
     sound.whiff();
     go('missed');
   }
@@ -319,7 +336,7 @@ export function createGame({ world, ui, sound, input, save }) {
 
   // ------------------------------------------------------------------ between sectors
   function leave() {
-    ui.broke(); ui.far(null); ui.hint(''); ui.ring(null); ui.aim(null); comet.hide();
+    ui.broke(); ui.far(null); ui.hint(''); ui.ring(null); comet.hide();
     const left = S.pitches.length - S.pitch;
     if (!world.planets.some((p) => p.alive)) { const got = add(8000 + left * 1200); ui.broke('Sector cleared', `+${ui.number(got)}`); }
     if (S.sector + 1 >= SECTORS.length) { over(); return; }
@@ -376,7 +393,7 @@ export function createGame({ world, ui, sound, input, save }) {
   }
   /** Who flies the satellite: 'remote', the player, who then calls for the pitch; or 'auto', itself. */
   function setMode(mode) { S.mode = mode; ui.mode(mode); if (S.phase === 'ready') ready(); }
-  function title() { show(null); S.face = S.view = 0; satellite.around = 0; satellite.up = 0.14; for (const p of world.planets) ui.tag(p, null); go('title'); cut('title'); comet.hide(); bat.clear(); ui.ring(null); ui.aim(null); ui.broke(); ui.far(null); ui.hint(''); ui.cine(false); ui.closeCard(); ui.title(true); captain.play('idle', { ease: 0.5 }); sound.drive(0.35); }
+  function title() { show(null); S.face = S.view = 0; satellite.around = 0; satellite.up = 0.14; for (const p of world.planets) ui.tag(p, null); go('title'); cut('title'); comet.hide(); bat.clear(); ui.ring(null); ui.broke(); ui.far(null); ui.hint(''); ui.cine(false); ui.closeCard(); ui.title(true); captain.play('idle', { ease: 0.5 }); sound.drive(0.35); }
 
   // ------------------------------------------------------------------ the camera
   /** The locker's own pictures. What is shown stands to the right of the shelves, or, on an upright screen, above them. */
@@ -570,7 +587,7 @@ export function createGame({ world, ui, sound, input, save }) {
 
     // Who turns what: by remote the player flies the satellite and he keeps his eye on it; by itself, the player turns him.
     if (S.phase === 'ready' || S.phase === 'pitch' || S.phase === 'missed') {
-      const flying = S.mode === 'remote', s = input.stick(flying), d = input.drag(flying), hold = S.mode === 'remote' ? S.phase === 'ready' && !S.called : S.phase !== 'missed';
+      const flying = S.mode === 'remote', s = input.stick(flying, !flying), d = input.drag(flying), hold = S.mode === 'remote' ? S.phase === 'ready' && !S.called : S.phase !== 'missed';
       push.x = lerp(push.x, hold ? s.x : 0, damp(7, wall)); push.y = lerp(push.y, hold ? s.y : 0, damp(7, wall));
       if (S.mode === 'remote') {
         satellite.around += clamp(push.x, -2, 2) * 1.5 * wall + (hold ? d.x * 0.0052 : 0);
@@ -578,6 +595,12 @@ export function createGame({ world, ui, sound, input, save }) {
         S.face += wrap(satellite.around - S.face) * damp(9, wall);
         if (S.called || S.phase === 'pitch') S.face += wrap(satellite.around - S.face) * damp(20, wall);
       } else S.face += push.x * 2.5 * wall + (hold ? d.x * 0.006 : 0);
+      // His ring in the zone. (What flies the satellite moves the ring instead, once it has thrown.)
+      if (S.phase !== 'missed' && !swung) {
+        const n = input.nudge(flying && !hold, hold && flying), v = (n.x || n.y ? 0.95 : 0) * opt().sense * wall;
+        point();
+        aim.x += n.x * v; aim.y += n.y * v; keep(); cover(aim);
+      }
       S.view += wrap(S.face - S.view) * damp(S.mode === 'remote' ? 7 : 12, wall);
       S.tilt = lerp(S.tilt, satellite.up, damp(5, wall));
       if (Math.abs(push.x) + Math.abs(push.y) > 0.3 && S.mode === 'remote' && Math.random() < wall * 50) sparks.add({ p: a.copy(satellite.home), v: line(b, satellite.around - Math.sign(push.x) * 1.5, 0).multiplyScalar(5).addScaledVector(UP, -push.y * 4), life: 0.5, size: 0.16, color: '#8fd8ff', drag: 2, stretch: 0.05 });
@@ -589,7 +612,7 @@ export function createGame({ world, ui, sound, input, save }) {
 
     // Him. (Too far off to be seen, he is let be.)
     stand.lerp(standTo, damp(5, dt)); captain.level = lerp(captain.level, levelTo, damp(5, dt));
-    if (S.phase === 'pitch' || S.phase === 'impact') { stand.copy(standTo); captain.level = levelTo; }
+    if (S.phase === 'pitch' || S.phase === 'impact') { const k = S.phase === 'impact' ? 1 : damp(swung ? 40 : 14, dt); stand.lerp(standTo, k); captain.level = lerp(captain.level, levelTo, k); }
     out(captain.group.position.copy(stand)); captain.group.rotation.y = Math.PI - S.face;
     const near = !['chase', 'wide'].includes(S.shot);
     captain.group.visible = near;
@@ -613,7 +636,8 @@ export function createGame({ world, ui, sound, input, save }) {
       if (dt > 0 && comet.group.visible) comet.velocity.copy(comet.position).sub(a).multiplyScalar(r ? 1 / dt : 0);
       if (!comet.group.visible) { comet.cut(); comet.show(); }
     }
-    rock.zone.show(opt().zone && (S.phase === 'ready' || S.phase === 'pitch'), S.phase === 'pitch' ? spot.x : null, spot.y);
+    const up = S.phase === 'ready' || S.phase === 'pitch' || (S.phase === 'missed' && S.t < 0.6);
+    rock.zone.visible = up && opt().zone; rock.reticle.visible = up; rock.reticle.position.set(aim.x, aim.y, PLANE + 0.01);
     world.update(dt, S.time);
     if (S.phase === 'jump') for (const p of world.planets) p.group.visible = S.t < 1.5 || jumping.done;
     shoot(wall, dt);
@@ -624,9 +648,8 @@ export function createGame({ world, ui, sound, input, save }) {
 
     // What is written.
     const batting = S.phase === 'ready' || S.phase === 'pitch';
-    if (S.phase === 'pitch' && !swung) { const p = screen(cross); const s = clamp(perMeter(cross) * 0.23 / 58, 0.7, 2.2); ui.ring(p, clamp((ball.t + SWING.contact) / ball.seconds, 0, 1.3)); document.getElementById('ring').style.setProperty('scale', s); }
+    if (S.phase === 'pitch' && !swung) { const p = screen(cross); const s = clamp(perMeter(cross) * AIM.good / 58, 0.5, 2.2); ui.ring(p, clamp((ball.t + SWING.contact) / ball.seconds, 0, 1.3), s); }
     else ui.ring(null);
-    ui.aim(batting && !swung ? input.pointer() : null);
     const nova = S.nova >= 1 ? 0.8 : 0;
     lock = batting ? nearest(muzzle.lengthSq() ? V(0, 1, 0) : cross, line(dir, S.mode === 'auto' ? S.face : satellite.around, satellite.up + LOFT), rangeOf(2.2), 1.05 + S.bat.power + nova) : null;
     const placed = [], W = stage.renderer._width, H = stage.renderer._height;
@@ -648,11 +671,10 @@ export function createGame({ world, ui, sound, input, save }) {
     ui.update(wall);
   }
 
-  // The zone, from as high to as low as he can square one up.
-  { const [, top, z] = captain.sweetAt(0), [, foot] = captain.sweetAt(1); rock.layZone(0.33, foot - 0.02, top + 0.02, -z); }
+  rock.layZone({ ...ZONE, z: PLANE }); rock.layRing(AIM.good * 0.72);
   S.fresh = [];
   const game = {
-    S, step, begin, title, swing,
+    S, aim, spot, step, begin, title, swing,
     get flight() { return flight; }, get ball() { return ball; }, get hit() { return hit; },
     get lock() { return lock; },
     wear, show, advise,

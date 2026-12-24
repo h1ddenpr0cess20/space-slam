@@ -15,7 +15,8 @@ A ball goes out the way it came in, just over the satellite, so where the satell
 | --- | --- | --- | --- |
 | Fly the satellite (remote), or turn (auto) | drag, WASD or arrows | drag | stick or D-pad |
 | Call for the pitch (remote) | click, Space | tap | A, X or RT |
-| Swing | click the ring as it closes, Space | tap the ring | A, X or RT |
+| Aim the bat in the strike zone | mouse or arrows | tap where the ball will cross | right stick, or either once it has thrown (remote); hold LB for faster |
+| Swing | click as the ring closes, Space | tap | A, X or RT |
 | Steer the ball in flight | move the mouse, WASD or arrows | drag | stick or D-pad |
 | Skip ahead | click twice in flight | tap twice | A |
 | Change bats | B | | LB, RB |
@@ -24,6 +25,8 @@ A ball goes out the way it came in, just over the satellite, so where the satell
 | Pause | Esc, P | | Menu |
 
 A controller works every menu too: the stick or D-pad moves, A chooses, B goes back, LB and RB change pages. It shakes with each hit, unless that is turned off in Options.
+
+Before you swing, put your ring on the ball in the strike zone grid. Off the middle of it is a weaker hit, and well off it is a miss. Easier levels draw your aim part of the way; Cosmic does not.
 
 Timing decides how hard it is hit. Clean hits fill the Nova meter, and a full one supercharges the next contact, enough to reach and break anything in the sky. There are three sectors, each with planets, stations, scoreboards, comets, pulsars, black holes and galaxies on every side, from 150 thousand to 9.5 million kilometers off. What holds stays cracked, and is easier to break the next time.
 

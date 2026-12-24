@@ -67,7 +67,7 @@ export function createMenu({ save, pad, on }) {
       const pick = (k, label, note, options) => row(label, note, seg(label, s[k], options, (v) => on.setting(k, v)));
       return [
         el('h3', {}, 'Game'), pick('stay', 'Pitches in each sector', 'How long before you move on to a new place. Counts from your next game.', STAYS.map((n) => [n, String(n)])),
-        flip('zone', 'Strike zone', 'A grid over the plate, lit where the pitch will cross'),
+        flip('zone', 'Strike zone', 'The grid over the plate that you aim your bat in'),
         flip('slowmo', 'Slow motion', 'On contact, and when something shatters'),
         el('h3', {}, 'Sound'), range('music', 'Music'), range('sfx', 'Effects'),
         el('h3', {}, 'Aiming'), range('sense', 'Speed', 'Of the satellite, and of his turning', 0.4, 2), flip('invert', 'Invert up and down', 'When you fly the satellite'), flip('rumble', 'Controller vibration'),
@@ -78,10 +78,10 @@ export function createMenu({ save, pad, on }) {
     controls: () => {
       const n = pad.names, table = (rows) => el('dl', { class: 'keys' }, rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
       return [
-        el('h3', {}, 'Controller'), table([['Left stick, D-pad', 'Fly the satellite, turn, steer the ball'], [n.a, 'Throw, swing, choose'], [`${n.x}, ${n.rt}`, 'Throw, swing'], [`${n.lb}, ${n.rb}`, 'Change bats; change pages here'], [n.y, 'Locker'], [n.view, 'Remote or auto'], [n.menu, 'Start, pause'], [n.b, 'Back']]),
+        el('h3', {}, 'Controller'), table([['Left stick, D-pad', 'Fly the satellite, or turn. Once it throws, aim the bat (remote). Steer the ball.'], ['Right stick', 'Aim the bat in the strike zone, any time'], [`Hold ${n.lb}`, 'Aim faster'], [n.a, 'Throw, swing, choose'], [`${n.x}, ${n.rt}`, 'Throw, swing'], [`${n.lb}, ${n.rb}`, 'Change bats; change pages here'], [n.y, 'Locker'], [n.view, 'Remote or auto'], [n.menu, 'Start, pause'], [n.b, 'Back']]),
         el('p', { class: 'dim' }, pad.connected ? 'Controller connected.' : 'Connect one, click the game, then press any button on it.'),
-        el('h3', {}, 'Mouse and keys'), table([['Drag, WASD, arrows', 'Fly the satellite, turn'], ['Click, Space', 'Throw; swing as the ring closes'], ['Mouse, WASD', 'Steer the ball in flight'], ['B', 'Change bats'], ['M', 'Remote or auto'], ['L', 'Locker'], ['Esc, P', 'Pause, back']]),
-        el('h3', {}, 'Touch'), table([['Drag', 'Fly the satellite, turn, steer the ball'], ['Tap', 'Throw; swing as the ring closes']]),
+        el('h3', {}, 'Mouse and keys'), table([['Mouse, arrows', 'Aim the bat in the strike zone'], ['Drag, WASD', 'Fly the satellite, turn'], ['Click, Space', 'Throw; swing as the ring closes'], ['Mouse, WASD', 'Steer the ball in flight'], ['B', 'Change bats'], ['M', 'Remote or auto'], ['L', 'Locker'], ['Esc, P', 'Pause, back']]),
+        el('h3', {}, 'Touch'), table([['Drag', 'Fly the satellite, turn, steer the ball'], ['Tap', 'Throw; then tap where the ball will cross, as its ring closes']]),
       ];
     },
   };

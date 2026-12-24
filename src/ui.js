@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const number = (v) => Math.round(v).toLocaleString('en-US');
 
 export function createUI() {
-  const root = $('game'), ring = $('ring'), aim = $('aim'), tags = new Map();
+  const root = $('game'), ring = $('ring'), tags = new Map();
   let shown = 0, score = 0;
   const again = (el, name) => { el.className = el.className.split(' ')[0]; void el.offsetWidth; el.classList.add('on', ...(name ? [name] : [])); };
   const distance = (p) => { const k = Math.hypot(...p.spec.at); return k >= 1000 ? `${(k / 1000).toFixed(1)}M km` : `${Math.round(k / 10) * 10}k km`; };
@@ -62,8 +62,7 @@ export function createUI() {
     far(km) { $('far').hidden = km === null; if (km !== null) $('km').textContent = number(km); },
     broke(title, sub) { const b = $('break'); b.hidden = true; if (title) { void b.offsetWidth; b.hidden = false; b.firstElementChild.textContent = title; b.lastElementChild.textContent = sub; } },
     /** Where the ball will cross, on the screen, and how closed the ring is (1 is now). */
-    ring(at, close = 0) { ring.hidden = !at; if (!at) return; ring.style.transform = `translate(${at.x}px, ${at.y}px)`; const c = ring.firstElementChild.style; c.setProperty('--s', Math.max(0.3, 1 + (1 - close) * 3.6)); c.setProperty('--o', Math.min(1, close * 3)); ring.classList.toggle('now', Math.abs(1 - close) < 0.05); },
-    aim(at) { aim.hidden = !at; if (at) aim.style.transform = `translate(${at.x}px, ${at.y}px)`; },
+    ring(at, close = 0, size = 1) { ring.hidden = !at; if (!at) return; ring.style.transform = `translate(${at.x}px, ${at.y}px) scale(${size})`; const c = ring.firstElementChild.style; c.setProperty('--s', Math.max(0.3, 1 + (1 - close) * 3.6)); c.setProperty('--o', Math.min(1, close * 3)); ring.classList.toggle('now', Math.abs(1 - close) < 0.05); },
     tag(planet, at, { near = false, locked = false } = {}) {
       let el = tags.get(planet);
       if (!at) { if (el) { el.remove(); tags.delete(planet); } return; }

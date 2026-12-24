@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { BATS } from '../src/bats.js';
-import { FACING, WINDOWS, contact, multiplier, rangeOf, rank, wrap } from '../src/rules.js';
+import { AIM, FACING, ZONE, offBy, WINDOWS, contact, multiplier, rangeOf, rank, wrap } from '../src/rules.js';
 import { SECTORS, pitchList } from '../src/sectors.js';
 
 const bat = (id) => BATS.find((b) => b.id === id);
@@ -17,11 +17,19 @@ test('contact goes by how well it was timed', () => {
 });
 
 test('aim and facing hold it back', () => {
-  assert.equal(contact(0, 0.4).kind, 'good');
-  assert.equal(contact(0, 0.9).kind, 'weak');
+  assert.equal(contact(0, AIM.perfect + 0.01).kind, 'good');
+  assert.equal(contact(0, AIM.good + 0.01).kind, 'weak');
+  assert.equal(contact(0, AIM.weak + 0.01), null, 'timed right, but swung where the ball is not');
   assert.equal(contact(0, 0, { turned: FACING.perfect + 0.05 }).kind, 'good');
   assert.equal(contact(0, 0, { turned: -(FACING.good + 0.05) }).kind, 'weak');
   assert.equal(contact(0, 0, { turned: 2 }), null);
+});
+
+test('a level helps the aim part of the way, and the hardest not at all', () => {
+  const ball = { x: 0.1, y: ZONE.low }, aim = { x: 0.1, y: ZONE.low + 0.2 };
+  assert.ok(Math.abs(offBy(aim, ball) - 0.2) < 1e-9 && Math.abs(offBy(aim, ball, 0.5) - 0.1) < 1e-9);
+  const middle = { x: 0, y: (ZONE.low + ZONE.high) / 2 }, corner = { x: 0.24, y: ZONE.high - 0.06 };
+  assert.equal(contact(0, offBy(middle, corner)), null, 'never aiming will not do');
 });
 
 test('every bat has its own way about it', () => {

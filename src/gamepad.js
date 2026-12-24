@@ -38,10 +38,10 @@ export function createGamepad(read = () => globalThis.navigator?.getGamepads?.()
       const down = (i) => Boolean(mask & (1 << i));
       let [x, y] = stickVector(p.axes[0], p.axes[1]);
       const [x2, y2] = stickVector(p.axes[2], p.axes[3]);
-      if (Math.hypot(x2, y2) > Math.hypot(x, y) && p.mapping === 'standard') { x = x2; y = y2; }
+      const aim = p.mapping === 'standard' ? { x: x2, y: y2 } : { x: 0, y: 0 };
       const dx = down(PAD.right) - down(PAD.left), dy = down(PAD.down) - down(PAD.up);
       if (dx || dy) { x = dx; y = dy; }
-      return { x, y, any: edges !== 0, active: edges !== 0 || Math.hypot(x, y) > 0.05, pressed: (...i) => i.some((n) => Boolean(edges & (1 << n))) };
+      return { x, y, aim, fast: down(PAD.lb), any: edges !== 0, active: edges !== 0 || Math.hypot(x, y) + Math.hypot(aim.x, aim.y) > 0.05, pressed: (...i) => i.some((n) => Boolean(edges & (1 << n))) };
     },
     /** Shakes it, `strong` and `weak` 0 to 1, for `ms`. */
     rumble(strong, weak, ms) {

@@ -107,24 +107,33 @@ export function createAsteroid() {
   box.add(table, edge);
   for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, m = bar(Math.sin(a) * 1.93, -Math.cos(a) * 1.93, i % 6 ? 0.02 : 0.05, i % 6 ? 0.1 : 0.17, i % 6 ? white : lines, 0.004, 0.012); m.rotation.y = -a; }
 
-  // The strike zone in nine, for whoever wants it: an outline over the plate, and a light in it where the pitch will cross.
-  const zone = new GFX.Group(), wire = new GFX.MeshBasicMaterial({ color: '#bfeaff', transparent: true, opacity: 0.62, depthWrite: false }), faint = new GFX.MeshBasicMaterial({ color: '#9adfff', transparent: true, opacity: 0.26, depthWrite: false }), pane = new GFX.MeshBasicMaterial({ color: '#6fdcff', transparent: true, opacity: 0.2, depthWrite: false, side: GFX.DoubleSide });
-  let cell = null;
-  zone.visible = false;
-  box.add(zone);
-  /** Lays the zone out: half its width, its foot and its top, and how far before him it stands. */
-  function layZone(half, low, high, z) {
-    const line = (x, y, w, h, mat) => { const m = new GFX.Mesh(new GFX.BoxGeometry(w, h, 0.004), mat); m.position.set(x, y, 0); m.renderOrder = 4; zone.add(m); }, tall = high - low, mid = (high + low) / 2;
+  // The strike zone in nine, and the ring that says where the bat will go. Both stand where he meets the ball, over the
+  // plate, and are drawn over whatever is behind them.
+  const thin = (color, opacity) => new GFX.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, depthTest: false });
+  const zone = new GFX.Group(), wire = thin('#ffffff', 0.8), faint = thin('#dff2ff', 0.38), sheet = thin('#0a1430', 0.2);
+  const reticle = new GFX.Group(), hoop = thin('#39d0ff', 1), halo = thin('#04101c', 0.55);
+  let flashed = 0;
+  zone.visible = reticle.visible = false;
+  box.add(zone, reticle);
+  /** Lays the zone out: half its width, its foot and its top, and where along the pitch it stands. */
+  function layZone({ half, low, high, z }) {
+    const add = (geometry, mat, x, y, order) => { const m = new GFX.Mesh(geometry, mat); m.position.set(x, y, 0); m.renderOrder = order; zone.add(m); }, line = (x, y, w, h, mat) => add(new GFX.PlaneGeometry(w, h), mat, x, y, 21), tall = high - low, mid = (high + low) / 2;
     zone.position.z = z;
-    for (const k of [-1, 1]) { line(k * half, mid, 0.009, tall + 0.009, wire); line(0, mid + k * tall / 2, half * 2, 0.009, wire); line(k * half / 3, mid, 0.005, tall, faint); line(0, mid + k * tall / 6, half * 2, 0.005, faint); }
-    cell = new GFX.Mesh(new GFX.PlaneGeometry(half * 2 / 3, tall / 3), pane); cell.visible = false; cell.renderOrder = 3; zone.add(cell);
-    /** Shows it, or not, with the light where a pitch at (x, y) will cross. */
-    zone.show = (on, x = null, y = 0) => { zone.visible = on; cell.visible = x !== null; if (x !== null) { const at = (v) => Math.max(0, Math.min(2, Math.floor(v * 3))) - 1; cell.position.set(at((x + half) / (half * 2)) * half * 2 / 3, mid + at((y - low) / tall) * tall / 3, 0); } };
+    add(new GFX.PlaneGeometry(half * 2, tall), sheet, 0, mid, 20);
+    for (const k of [-1, 1]) { line(k * half, mid, 0.008, tall + 0.008, wire); line(0, mid + k * tall / 2, half * 2, 0.008, wire); line(k * half / 3, mid, 0.005, tall, faint); line(0, mid + k * tall / 6, half * 2, 0.005, faint); }
   }
+  /** The ring, `size` across its middle. */
+  function layRing(size) {
+    for (const [r, w, mat, order] of [[size, 0.011, halo, 22], [size, 0.006, hoop, 23]]) { const m = new GFX.Mesh(new GFX.TorusGeometry(r, w, 8, 56), mat); m.renderOrder = order; reticle.add(m); }
+    const dot = new GFX.Mesh(new GFX.CircleGeometry(0.012, 20), hoop); dot.renderOrder = 23; reticle.add(dot);
+  }
+  /** Colors the ring for a moment: how the swing came out. */
+  reticle.flash = (color) => { hoop.color.set(color); flashed = 0.6; };
 
   return {
-    group, lines, box, zone, layZone,
+    group, lines, box, zone, layZone, reticle, layRing,
     update(dt, time) {
+      if (flashed > 0 && (flashed -= dt) <= 0) hoop.color.set('#39d0ff');
       loose.forEach((l, i) => { l.a += l.w * dt; adrift.setInstance(i, l.x, l.y + Math.sin(time * 0.3 + i) * 0.3, l.z, l.a, l.s); });
       adrift.instancePlace.needsUpdate = true;
     },

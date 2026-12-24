@@ -65,12 +65,12 @@ export const LOCKER = Object.freeze({
 });
 export const SLOTS = Object.freeze({ bat: 'Bat', suit: 'Suit', fire: 'Comet', ball: 'Ball', field: 'Force field' });
 
-/** How the satellite throws: `pace` is how long a pitch takes, against Rookie's. */
+/** How the satellite throws: `pace` is how long a pitch takes, against Rookie's, and `help` how much of the way to the ball a swing is drawn. */
 export const LEVELS = Object.freeze({
-  rookie: { name: 'Rookie', pace: 1, wait: 1, asks: 1 },
-  pro: { name: 'Pro', pace: 0.86, wait: 0.9, asks: 0.95 },
-  allstar: { name: 'All-Star', pace: 0.74, wait: 0.8, asks: 0.9 },
-  cosmic: { name: 'Cosmic', pace: 0.63, wait: 0.7, asks: 0.85 },
+  rookie: { name: 'Rookie', pace: 1, help: 0.2, wait: 1, asks: 1 },
+  pro: { name: 'Pro', pace: 0.86, help: 0.12, wait: 0.9, asks: 0.95 },
+  allstar: { name: 'All-Star', pace: 0.74, help: 0.06, wait: 0.8, asks: 0.9 },
+  cosmic: { name: 'Cosmic', pace: 0.63, help: 0, wait: 0.7, asks: 0.85 },
 });
 export const LEVEL_ORDER = Object.freeze(Object.keys(LEVELS));
 /** How many pitches he can ask to have in each sector. */
