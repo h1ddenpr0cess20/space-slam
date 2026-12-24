@@ -25,14 +25,14 @@ function paintRoom(sector) {
   return c;
 }
 
-export async function createWorld(host, onStep) {
+export async function createWorld(host, onStep, { sky: width = 4096 } = {}) {
   const breath = () => new Promise((done) => setTimeout(done, 0));
   onStep(0.05); await breath();
   const stage = await createStage(host, { preference: 'webgl', backdrop: '#000000', label: 'space-slam', shadowSize: 2048, pixelRatio: 2, depth: { far: 20000 }, lights: { hemisphere: { intensity: 0.75 }, key: { intensity: 4.3 }, fill: { intensity: 1.3, offset: [3, 3, 8] } } });
   const { scene, key, fill, hemi } = stage;
   Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 1, far: 90 });
   key.shadow.camera.updateProjectionMatrix();
-  const sky = createSky(stage);
+  const sky = createSky(stage, { width });
   onStep(0.15); await breath();
   const rock = createAsteroid();
   onStep(0.3); await breath();

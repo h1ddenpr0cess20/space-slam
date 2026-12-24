@@ -20,8 +20,17 @@ export const FIRES = Object.freeze({
 });
 
 export function createComet(scene, sparks) {
-  const group = new GFX.Group(), model = createBaseball(GFX, { label: 'Slam', signature: false }).group, color = () => ({ value: new GFX.Color('#fff') });
-  group.add(model);
+  const group = new GFX.Group(), balls = new Map(), color = () => ({ value: new GFX.Color('#fff') });
+  let model = null, skin = null;
+  /** Another of the engine's baseballs. */
+  function cover(palette) {
+    if (!balls.has(palette)) balls.set(palette, createBaseball(GFX, { palette, label: 'Slam', signature: false }).group);
+    const next = balls.get(palette);
+    if (palette === 'chrome') next.traverse((o) => { if (o.name === 'leather covers') Object.assign(o.material, { metalness: 1, roughness: 0.2, clearcoat: 1, sheen: 0 }); });
+    if (model) { next.quaternion.copy(model.quaternion); next.scale.copy(model.scale); group.remove(model); }
+    group.add(model = next);
+  }
+  cover('official');
   const fire = { time: { value: 0 }, heat: { value: 0 }, head: color(), flame: color(), tail: color() };
   // The flame: a teardrop round the ball, blown back along +z.
   const profile = Array.from({ length: 26 }, (_, i) => { const t = i / 25; return { x: Math.max(0.0001, Math.sin(Math.min(1, t * 4.2) * Math.PI / 2) * (1 - t) ** 0.85 * 1.5), y: t * 9 - 1.35 }; });
@@ -58,8 +67,11 @@ export function createComet(scene, sparks) {
   let shed = 0, name = 'pitch';
   const me = {
     group, position: group.position, velocity: new GFX.Vector3(), heat: 0, wantHeat: 0, size: 1, wantSize: 1, spin: 30, fire: FIRES.pitch,
-    ignite(kind) { name = kind; const f = me.fire = FIRES[kind]; fire.head.value.set(f.head); fire.flame.value.set(f.flame); fire.tail.value.set(f.tail); dust.uniforms.colorA.value.set(f.flame); dust.uniforms.colorB.value.set(f.tail); ion.uniforms.colorA.value.set(f.ion); ion.uniforms.colorB.value.set(f.ion); },
+    ignite(kind) { name = kind; const f = me.fire = (skin && (kind === 'good' || kind === 'perfect') ? skin : FIRES[kind]); fire.head.value.set(f.head); fire.flame.value.set(f.flame); fire.tail.value.set(f.tail); dust.uniforms.colorA.value.set(f.flame); dust.uniforms.colorB.value.set(f.tail); ion.uniforms.colorA.value.set(f.ion); ion.uniforms.colorB.value.set(f.ion); },
     get kind() { return name; },
+    cover,
+    /** What it burns like when it is well hit, in place of FIRES' own; null for those. */
+    burn(fire) { skin = fire; },
     /** Starts its tail over from where it is. */
     cut() { trail.length = 0; dust.clear(); ion.clear(); },
     hide() { group.visible = false; me.cut(); },

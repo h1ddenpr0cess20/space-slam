@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { BATS, batOf, unlocked } from '../src/bats.js';
-import { FACING, WINDOWS, contact, multiplier, rangeOf, rank, wrap } from '../src/rules.js';
-import { SECTORS } from '../src/sectors.js';
+import { BATS } from '../src/bats.js';
+import { AIM, FACING, ZONE, offBy, WINDOWS, contact, multiplier, rangeOf, rank, wrap } from '../src/rules.js';
+import { SECTORS, pitchList } from '../src/sectors.js';
 
 const bat = (id) => BATS.find((b) => b.id === id);
 
@@ -17,11 +17,19 @@ test('contact goes by how well it was timed', () => {
 });
 
 test('aim and facing hold it back', () => {
-  assert.equal(contact(0, 0.4).kind, 'good');
-  assert.equal(contact(0, 0.9).kind, 'weak');
+  assert.equal(contact(0, AIM.perfect + 0.01).kind, 'good');
+  assert.equal(contact(0, AIM.good + 0.01).kind, 'weak');
+  assert.equal(contact(0, AIM.weak + 0.01), null, 'timed right, but swung where the ball is not');
   assert.equal(contact(0, 0, { turned: FACING.perfect + 0.05 }).kind, 'good');
   assert.equal(contact(0, 0, { turned: -(FACING.good + 0.05) }).kind, 'weak');
   assert.equal(contact(0, 0, { turned: 2 }), null);
+});
+
+test('a level helps the aim part of the way, and the hardest not at all', () => {
+  const ball = { x: 0.1, y: ZONE.low }, aim = { x: 0.1, y: ZONE.low + 0.2 };
+  assert.ok(Math.abs(offBy(aim, ball) - 0.2) < 1e-9 && Math.abs(offBy(aim, ball, 0.5) - 0.1) < 1e-9);
+  const middle = { x: 0, y: (ZONE.low + ZONE.high) / 2 }, corner = { x: 0.24, y: ZONE.high - 0.06 };
+  assert.equal(contact(0, offBy(middle, corner)), null, 'never aiming will not do');
 });
 
 test('every bat has its own way about it', () => {
@@ -32,13 +40,12 @@ test('every bat has its own way about it', () => {
   assert.ok(contact(0, 0, { bat: bat('reactor') }).energy > contact(0, 0, { bat: bat('tungsten') }).energy);
 });
 
-test('the nuclear bat is earned', () => {
-  const b = bat('reactor');
-  assert.equal(unlocked(b, b.unlock - 1), false);
-  assert.equal(unlocked(b, b.unlock), true);
-  assert.equal(batOf('reactor', 0).id, BATS[0].id);
-  assert.equal(batOf('reactor', b.unlock).id, 'reactor');
-  assert.equal(batOf(null, 99).id, BATS[0].id);
+test('a sector goes on for as many pitches as are asked for, of its own kinds', () => {
+  for (const [i, s] of SECTORS.entries()) for (const n of [10, 15, 25]) {
+    const list = pitchList(i, n);
+    assert.equal(list.length, n);
+    assert.ok(list.every((k) => s.pitches.includes(k)), s.name);
+  }
 });
 
 test('there is something to hit all the way round, and all of it can be reached and broken', () => {
@@ -63,4 +70,5 @@ test('the rest of the sums', () => {
   assert.ok(rangeOf(0.3) < rangeOf(1) && rangeOf(1) < rangeOf(1.9));
   assert.equal(rank(0), 'Rookie');
   assert.equal(rank(1e6), 'Galactic MVP');
+  assert.notEqual(rank(1e6, 25), 'Galactic MVP', 'a longer game asks for more');
 });

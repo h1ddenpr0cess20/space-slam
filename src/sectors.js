@@ -81,3 +81,10 @@ export const SECTORS = Object.freeze([
 
 /** The world behind him on the title. It is not there to be hit. */
 export const HOME = Object.freeze({ name: 'Home', kind: 'terra', at: [420, 60, 900], r: 330, colors: ['#0a3a78', '#4a7a3a', '#b59a62'], air: '#5aaeff', tough: 9, points: 0, seed: 5, scale: 1.7, spin: 0.006 });
+
+/** The pitches of a sector, `count` of them: its own seven, over and over, and never the same one twice running. */
+export function pitchList(sector, count) {
+  const own = SECTORS[sector].pitches, out = [];
+  for (let i = 0; i < count; i++) { let p = own[(i + Math.floor(i / own.length)) % own.length]; if (i >= own.length && p === out[i - 1]) p = own.find((o) => o !== p); out.push(p); }
+  return out;
+}

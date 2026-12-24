@@ -7,6 +7,7 @@ import * as GFX from 'madness-engine/gfx';
 import { createSpaceman } from 'madness-engine/people/spaceman';
 import { plant } from 'madness-engine/people/human/martial';
 import { createBaseballBat } from 'madness-engine/weapons';
+import { SUITS } from '../src/suits.js';
 
 const HEAD = /^(helmet|visor|bill|ear flap|hair|body)/, SKIP = /padding|Brows and lashes edges/;
 const PROPS = ['roughness', 'metalness', 'clearcoat', 'clearcoatRoughness', 'sheen', 'sheenRoughness', 'emissiveIntensity', 'opacity', 'alphaTest', 'bumpScale', 'subsurface', 'specularIntensity', 'iridescence', 'transparent', 'depthWrite', 'side', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits'];
@@ -116,12 +117,43 @@ async function bake() {
   out.set(json, 8);
   for (const [at, bytes] of chunks) out.set(bytes, start + at);
   const zipped = new Uint8Array(await new Response(new Blob([out]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
-  return { zipped, raw: out.length, meshes: header.meshes.map((m) => [m.name, m.bone, m.p[1] / 3]), images: header.images.map((i) => i.bytes[1]) };
+  return { header, zipped, raw: out.length, meshes: header.meshes.map((m) => [m.name, m.bone, m.p[1] / 3]), images: header.images.map((i) => i.bytes[1]) };
+}
+
+/** What each of SUITS changes: by material, its colors, and the pictures that are not as they were. */
+async function dress(header) {
+  const worn = async (suit) => {
+    const man = await createSpaceman(GFX, { team: suit.team, number: 42, ...(suit.colors && { colors: suit.colors }) }), list = [];
+    man.pose({ clip: 'idle', time: 0 });
+    man.group.traverse((o) => { if (o.isMesh && (o.userData.surface ?? o.parent.userData?.surface) && o.visible && (o.parent.visible ?? true) && !SKIP.test(o.name) && !list.includes(o.material)) list.push(o.material); });
+    const out = [];
+    for (const m of list) {
+      const look = { name: m.name }, image = m.map?.image;
+      for (const k of ['color', 'emissive', 'sheenColor']) if (m[k]?.isColor) look[k] = [m[k].r, m[k].g, m[k].b].map((v) => +v.toFixed(4));
+      if (image?.getContext && /^(striped|print|decal)/.test(m.name)) {
+        const w = Math.min(1024, image.width), c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * image.height / image.width);
+        c.getContext('2d').drawImage(image, 0, 0, w, c.height);
+        look.map = c.toDataURL('image/webp', 0.9).split(',')[1];
+      }
+      out.push(look);
+    }
+    return out;
+  };
+  const kind = (n) => n.replace(/#.*/, ''), base = await worn(SUITS[0]), suits = {};
+  if (base.map((m) => m.name).join() !== header.materials.map((m) => m.name).join()) throw new Error('the suit is not made as it was baked');
+  for (const suit of SUITS.slice(1)) {
+    const looks = await worn(suit);
+    if (looks.map((m) => kind(m.name)).join() !== base.map((m) => kind(m.name)).join()) throw new Error(`${suit.id} is made otherwise`);
+    suits[suit.id] = {};
+    looks.forEach((m, i) => { const d = {}; for (const k of ['color', 'emissive', 'sheenColor', 'map']) if (m[k] && String(m[k]) !== String(base[i][k])) d[k] = m[k]; if (Object.keys(d).length) suits[suit.id][i] = d; });
+    console.log(suit.id, Object.keys(suits[suit.id]).length);
+  }
+  return suits;
 }
 
 try {
-  const { zipped, ...info } = await bake();
+  const { zipped, header, ...info } = await bake();
   let text = '';
   for (let i = 0; i < zipped.length; i += 32768) text += String.fromCharCode(...zipped.subarray(i, i + 32768));
-  window.baked = { data: btoa(text), info };
+  window.baked = { data: btoa(text), info, suits: await dress(header) };
 } catch (error) { window.failed = error.stack; }

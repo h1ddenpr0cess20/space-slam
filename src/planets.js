@@ -13,18 +13,29 @@ export const KINDS = Object.freeze({ rock: 0, terra: 1, gas: 2, lava: 3, ice: 4,
 const SURFACE = `
 uniform vec3 colorA, colorB, colorC, air, toSun, sunTint, hit; uniform float kind, seed, time, crack, heat, scale;
 ${NOISE}${OUT}
+float pitted(vec3 q) {
+  float pits = 0.;
+  for (int k = 0; k < 4; k++) { vec3 g = q * (1.3 + float(k) * 1.9) + float(k) * 7.; vec3 i = floor(g), f = fract(g) - .5 - (hash33(i) - .5) * .36; float d = length(f) / (.1 + .14 * hash13(i)); pits += ((min(d * d, 1.) - 1.) * .42 + exp(-(d - 1.05) * (d - 1.05) * 26.) * .24) * smoothstep(1.7, 1.2, d) / (1. + float(k) * .9); }
+  return pits;
+}
+float landAt(vec3 q) { return fbm(q * 1.1 + fbm(q * 1.3 + 3., 4) * .9, 8); }
+/** How high the ground stands at q: what is lit as relief. */
+float height(vec3 q) {
+  if (kind < .5) return fbm(q * 1.5, 8) + pitted(q) * .32;
+  if (kind < 1.5) return max(landAt(q), .52);
+  if (kind < 3.5) return fbm(q * 1.7, 7) - pow(smoothstep(.17, .0, cells(q * 1.5 + fbm(q * 2., 4) * 1.1)), 1.7) * .15;
+  return fbm(q * 1.4, 7) + smoothstep(.09, 0., cells(q * 1.3 + fbm(q * 2.3, 5) * .9)) * .06;
+}
 vec3 surface(vec3 p, vec3 n, vec3 eye, float depth, out float lit) {
-  vec3 q = p * scale + seed; float h = 0., glow = 0., gloss = 0.; vec3 c = vec3(0.), own = vec3(0.);
+  vec3 q = p * scale + seed; float h = 0., glow = 0., gloss = 0., rough = 1.; vec3 c = vec3(0.), own = vec3(0.);
   if (kind < .5) {
-    h = fbm(q * 1.5, 6); float pits = 0.;
-    for (int k = 0; k < 3; k++) { vec3 g = q * (1.3 + float(k) * 1.9) + float(k) * 7.; vec3 i = floor(g), f = fract(g) - .5 - (hash33(i) - .5) * .36; float d = length(f) / (.1 + .14 * hash13(i)); pits += ((min(d * d, 1.) - 1.) * .42 + exp(-(d - 1.05) * (d - 1.05) * 26.) * .24) * smoothstep(1.7, 1.2, d) / (1. + float(k) * .9); }
-    h += pits * .32; c = mix(colorA, colorB, smoothstep(.3, .75, h)); c = mix(c, colorC, smoothstep(.62, .82, fbm(q * 3.4 + 4., 5)));
+    h = fbm(q * 1.5, 8) + pitted(q) * .32; c = mix(colorA, colorB, smoothstep(.3, .75, h)); c = mix(c, colorC, smoothstep(.62, .82, fbm(q * 3.4 + 4., 5)));
   } else if (kind < 1.5) {
-    float land = fbm(q * 1.1 + fbm(q * 1.3 + 3., 4) * .9, 7); h = max(land, .52); float shore = smoothstep(.515, .53, land);
+    float land = landAt(q); h = max(land, .52); float shore = smoothstep(.515, .53, land);
     c = mix(colorA * (.55 + .9 * smoothstep(.3, .52, land)), mix(colorB, colorC, smoothstep(.56, .7, land)), shore); gloss = 1. - shore;
     c = mix(c, vec3(.92, .95, 1.), smoothstep(.72, .84, abs(p.y) + (land - .5) * .6)); 
     float lights = smoothstep(.62, .8, noise(q * 9.)) * smoothstep(.45, .8, noise(q * 26.)) * shore; own += vec3(1., .68, .34) * lights * 1.4 * (1. - smoothstep(-.12, .12, dot(n, toSun)));
-    float cloud = smoothstep(.5, .74, fbm(q * 1.7 + vec3(time * .012, 0., 0.) + fbm(q * 2.4 + 9., 4) * 1.1, 6)); c = mix(c, vec3(1.), cloud * .88); gloss *= 1. - cloud; own *= 1. - cloud * .8; h = mix(h, .56 + cloud * .06, cloud);
+    float mist = fbm(q * 1.7 + vec3(time * .012, 0., 0.) + fbm(q * 2.4 + 9., 5) * 1.1, 8), cloud = smoothstep(.51, .74, mist + (fbm(q * 11. + 4., 4) - .5) * .09); c = mix(c, vec3(.62, .68, .78) + vec3(.38, .32, .22) * smoothstep(.52, .8, mist + (fbm(q * 7., 4) - .5) * .3), cloud * .9); rough = 1. - cloud; gloss *= 1. - cloud; own *= 1. - cloud * .8; h = mix(h, .56 + cloud * .06, cloud);
   } else if (kind < 2.5) {
     float lat = p.y * 3.1 + (fbm(vec3(q.x * 1.2, q.y * 5., q.z * 1.2), 5) - .5) * .75; vec3 swirl = vec3(q.x, q.y * 4.5, q.z) + fbm(q * 2.6 + vec3(time * .02, 0., 0.), 5) * 1.5;
     float b = noise(vec3(lat * 3.2 + seed, 1., 1.)) * .65 + fbm(swirl * 1.5, 6) * .55; c = mix(colorA, colorB, smoothstep(.36, .62, b)); c = mix(c, colorC, smoothstep(.62, .84, b));
@@ -38,9 +49,14 @@ vec3 surface(vec3 p, vec3 n, vec3 eye, float depth, out float lit) {
     float g = fbm(q * 3. + fbm(q * 2. + time * .09, 5) * 2.2 - time * .05, 6), spots = smoothstep(.62, .75, fbm(q * 1.4 + 3., 4)); own = mix(colorA, colorB, smoothstep(.28, .62, g)); own = mix(own, colorC, smoothstep(.58, .82, g)) * (1.25 - spots * .75);
     own *= .72 + .5 * pow(max(dot(n, eye), 0.), .6); lit = 1.; c = vec3(0.);
   }
-  // The ground's relief, from how its height changes across the picture.
-  vec3 dx = dFdx(vAt), dy = dFdy(vAt); vec3 r1 = cross(dy, n), r2 = cross(n, dx); float det = dot(dx, r1);
-  float px = length(fwidth(q)); vec3 bump = normalize(abs(det) * n - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2) * size * smoothstep(.2, .015, px) * (kind > 1.5 && kind < 2.5 ? 0. : kind < .5 ? .11 : .085));
+  // The ground's relief.
+  float px = length(fwidth(q)), strong = (kind < .5 ? .11 : .085) * rough * smoothstep(.25, .02, px); vec3 bump = n;
+  if (strong > .001 && !(kind > 1.5 && kind < 2.5) && kind < 4.5) {
+    // Measured along two ways over the ground, and turned with it. (From one pixel to the next, it would come out in blocks.)
+    float e = clamp(px * .7, .0025, .05); vec3 t1 = normalize(cross(p, abs(p.y) < .9 ? vec3(0., 1., 0.) : vec3(1., 0., 0.))), t2 = cross(p, t1); float h0 = height(q);
+    vec3 slope = (t1 * (height(q + t1 * e) - h0) + t2 * (height(q + t2 * e) - h0)) / e * scale;
+    bump = normalize(n - vTurn * slope / length(vTurn[0]) * strong);
+  }
   float sun = dot(bump, toSun), day = smoothstep(-.06, .5, sun) * smoothstep(-.2, .1, dot(n, toSun));
   vec3 out0 = c * (sunTint * day * 1.25 + air * .035 + .008);
   out0 += sunTint * gloss * pow(max(dot(reflect(-toSun, bump), eye), 0.), 46.) * day * .9;
@@ -57,20 +73,20 @@ vec3 surface(vec3 p, vec3 n, vec3 eye, float depth, out float lit) {
   return out0;
 }`;
 
-const WHOLE = { vertex: `varying vec3 vP, vN, vAt; void main() { vP = position; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.); vAt = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-  fragment: `varying vec3 vP, vN, vAt; uniform float size; ${SURFACE} void main() { float lit; vec3 eye = normalize(cameraPosition - vAt); gl_FragColor = shown(surface(normalize(vP), normalize(vN), eye, 0., lit), 1.); }` };
+const WHOLE = { vertex: `varying vec3 vP, vN, vAt; varying mat3 vTurn; void main() { vP = position; vTurn = mat3(modelMatrix); vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.); vAt = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragment: `varying vec3 vP, vN, vAt; varying mat3 vTurn; uniform float size; ${SURFACE} void main() { float lit; vec3 eye = normalize(cameraPosition - vAt); gl_FragColor = shown(surface(normalize(vP), normalize(vN), eye, 0., lit), 1.); }` };
 
 // A piece's middle rides in `color`; `uv` is how deep the point is under the crust, and the piece's own luck.
-const PIECES = { vertex: `varying vec3 vP, vN, vAt; varying float vDeep, vLuck; uniform float burst; uniform vec3 hit; uniform float size;
+const PIECES = { vertex: `varying vec3 vP, vN, vAt; varying mat3 vTurn; varying float vDeep, vLuck; uniform float burst; uniform vec3 hit; uniform float size;
   mat3 about(vec3 a, float t) { float c = cos(t), s = sin(t), k = 1. - c; return mat3(c + a.x * a.x * k, a.y * a.x * k + a.z * s, a.z * a.x * k - a.y * s, a.x * a.y * k - a.z * s, c + a.y * a.y * k, a.z * a.y * k + a.x * s, a.x * a.z * k + a.y * s, a.y * a.z * k - a.x * s, c + a.z * a.z * k); }
   void main() {
     vP = position; vDeep = uv.x; vLuck = uv.y; vec3 mid = color, way = normalize(mid);
     float near = .5 + .5 * dot(way, hit), pace = mix(.35, 1.5, vLuck * vLuck) * (.55 + near * .9), far = (1. - exp(-burst * 1.15)) * 1.25 + burst * .3;
     mat3 turn = about(normalize(way.yzx + vec3(vLuck, .3, -.4)), burst * (vLuck * 5. - 1.2) * .8);
     vec3 p = turn * (position - mid) * (1. - smoothstep(5., 9., burst)) + mid + (way * .9 + hit * -.35 * near + (vec3(fract(vLuck * 7.3), fract(vLuck * 13.7), fract(vLuck * 29.1)) - .5) * .8) * far * pace;
-    vec4 w = modelMatrix * vec4(p, 1.); vAt = w.xyz; vN = normalize(mat3(modelMatrix) * (turn * normal)); gl_Position = projectionMatrix * viewMatrix * w;
+    vec4 w = modelMatrix * vec4(p, 1.); vAt = w.xyz; vTurn = mat3(modelMatrix) * turn; vN = normalize(mat3(modelMatrix) * (turn * normal)); gl_Position = projectionMatrix * viewMatrix * w;
   }`,
-  fragment: `varying vec3 vP, vN, vAt; varying float vDeep, vLuck; uniform float size, burst; ${SURFACE}
+  fragment: `varying vec3 vP, vN, vAt; varying mat3 vTurn; varying float vDeep, vLuck; uniform float size, burst; ${SURFACE}
   void main() {
     float lit; vec3 n = normalize(vN), eye = normalize(cameraPosition - vAt); vec3 c;
     if (vDeep < .001) { c = surface(normalize(vP), n, eye, 0., lit); }
