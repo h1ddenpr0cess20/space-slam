@@ -3,63 +3,87 @@
  * `step(dt)`, on two clocks: `wall`, the player's, and the story's, which slows down when something is worth seeing.
  */
 import { SWING } from './captain.js';
-import { BATS, batOf, unlocked } from './bats.js';
+import { BATS } from './bats.js';
 import { FACING, KM, NOVA, contact, deep, multiplier, rangeOf, rank, wrap } from './rules.js';
-import { PITCHES, SECTORS } from './sectors.js';
+import { LEVELS, LOCKER, SLOTS, better, isOpen, itemOf, medalFor, openItems } from './progress.js';
+import { PITCHES, SECTORS, pitchList } from './sectors.js';
 import { clamp, damp, lerp, smooth, spread } from './util.js';
 
 const EXPLOSIONS = { rock: ['#ffc48a', '#b0563a'], terra: ['#8fd8ff', '#ff7a3a'], gas: ['#ffdca0', '#e0587a'], lava: ['#ffb14a', '#e02a12'], ice: ['#d8f8ff', '#4a9cff'], star: ['#ffe9b0', '#ff3a1a'], station: ['#ffc070', '#5fc8ff'], board: ['#ffd24a', '#ff6a3a'], pulsar: ['#ffffff', '#6aa8ff'], comet: ['#d8ffff', '#4ad0ff'], galaxy: ['#ffe8ff', '#7a6aff'], hole: ['#ffc070', '#6a4aff'] };
 /** How far over the satellite a ball goes out. */
 const LOFT = 0.12;
-const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
-export function createGame({ world, ui, sound, input, best = () => 0, saveBest = () => {}, kept = {}, keep = () => {} }) {
-  const { GFX, stage, captain, satellite, comet, sparks, blasts, sky, film, blaze, bat } = world, { camera } = stage, V = (x = 0, y = 0, z = 0) => new GFX.Vector3(x, y, z);
-  const S = { phase: 'title', t: 0, wall: 0, time: 0, scale: 1, sector: 0, pitch: 0, score: 0, combo: 0, nova: 0, best: 0, stats: null, shot: 'title', shotT: 0, trauma: 0, flash: 0, ink: 0, paused: false, mode: 'remote', face: 0, view: 0, tilt: 0, called: false, broken: kept.broken ?? 0, bat: null };
+export function createGame({ world, ui, sound, input, save }) {
+  const { GFX, stage, captain, satellite, comet, sparks, blasts, sky, film, blaze, bat, rock } = world, { camera } = stage, V = (x = 0, y = 0, z = 0) => new GFX.Vector3(x, y, z);
+  const S = { phase: 'title', t: 0, wall: 0, time: 0, scale: 1, sector: 0, pitch: 0, score: 0, combo: 0, nova: 0, best: 0, stats: null, shot: 'title', shotT: 0, trauma: 0, flash: 0, ink: 0, paused: false, mode: 'remote', face: 0, view: 0, tilt: 0, called: false, bat: BATS[0], level: LEVELS.rookie, stay: 15, pitches: [], look: null };
+  /** The player's options, as they are now. */
+  const opt = () => save.data.settings;
   const cross = V(), muzzle = V(), spot = V(), at0 = V(), eye = V(), look = V(), wantEye = V(), wantLook = V(), a = V(), b = V(), c = V(), dir = V(), side = V(), UP = V(0, 1, 0);
   const push = { x: 0, y: 0 }, lens = { fov: 40, roll: 0 };
-  let ball = null, flight = null, hit = null, swung = null, stand = V(-0.85, 0, 0), standTo = V(-0.85, 0, 0), levelTo = 0.5, jumping = null, roam = null, lock = null;
+  let ball = null, flight = null, hit = null, swung = null, stand = V(-0.85, 0, 0), standTo = V(-0.85, 0, 0), levelTo = 0.5, jumping = null, roam = null, lock = null, quiet = false, told = new Set(openItems(save.data));
 
   const go = (phase) => { S.phase = phase; S.t = 0; };
   const cut = (shot) => { S.shot = shot; S.shotT = 0; S.cut = true; };
-  const shake = (v) => { S.trauma = Math.min(1.2, Math.max(S.trauma, calm ? v * 0.15 : v)); };
+  const shake = (v) => { S.trauma = Math.min(1.2, Math.max(S.trauma, v * opt().shake)); if (opt().rumble && v > 0.15 && !quiet) input.jolt(v, S.wall * 1000); };
   const screen = (p, out = a) => { out.copy(p).project(camera); return out.z > 1 ? null : { x: (out.x + 1) / 2 * stage.renderer._width, y: (1 - out.y) / 2 * stage.renderer._height }; };
   /** From his own frame, in which the pitch comes down -z, to the world's; and the way out along the pitch. */
   const out = (v, around = S.face) => v.applyAxisAngle(UP, -around);
   const line = (v, around, up) => v.set(Math.sin(around) * Math.cos(up), Math.sin(up), -Math.cos(around) * Math.cos(up));
   const add = (points) => { const v = Math.round(points * multiplier(S.combo) / 10) * 10; S.score += v; ui.score(S.score); return v; };
 
+  /** Adds to a lifetime number, and says so if it has opened something. */
+  function count(stat, by) {
+    save.count(stat, by);
+    for (const key of openItems(save.data)) {
+      if (told.has(key)) continue;
+      told.add(key); S.fresh.push(key);
+      const [slot, id] = key.split(':');
+      ui.toast(`Unlocked: ${itemOf(slot, id).name}`, SLOTS[slot]);
+      sound.unlock(); ui.news();
+    }
+  }
+  /** What to press, on whatever is being played with. */
+  const words = (touch, mouse, pad) => ({ touch, mouse, pad })[input.device()];
+
   // ------------------------------------------------------------------ a pitch
   function ready() {
-    const sector = SECTORS[S.sector];
-    if (S.pitch >= sector.pitches.length || !world.planets.some((p) => p.alive)) { leave(); return; }
+    if (S.pitch >= S.pitches.length || !world.planets.some((p) => p.alive)) { leave(); return; }
     go('ready');
     cut('plate');
     ui.cine(false); ui.broke(); ui.far(null); ui.ring(null);
     comet.hide(); bat.clear();
     captain.play('stance', { ease: 0.5 });
-    const kind = PITCHES[sector.pitches[S.pitch]], level = spread(0.12, 0.88);
+    const kind = PITCHES[S.pitches[S.pitch]], level = spread(0.12, 0.88);
     const [sx, sy, sz] = captain.sweetAt(level);
     const x = spread(-0.24, 0.24);
     levelTo = level;
     standTo.set(x + sx, 0, 0);
     spot.set(x, sy, -sz); out(cross.copy(spot));
-    ball = { kind, seconds: kind.time * (1 - S.sector * 0.06), u: 0, wind: Math.random() < 0.5 ? -1 : 1, t: 0 };
+    ball = { kind, seconds: kind.time * (1 - S.sector * 0.06) * S.level.pace, u: 0, wind: Math.random() < 0.5 ? -1 : 1, t: 0 };
     swung = null; hit = null; flight = null;
-    ui.balls(sector.pitches.length - S.pitch, sector.pitches.length);
+    ui.balls(S.pitch + 1, S.pitches.length);
     satellite.charge = 0;
     S.called = false;
     input.drag();
     if (S.mode === 'auto') {
       // Off round the sky by itself, further every time, and it does not wait for him.
-      const n = S.pitch + S.sector * 7, way = Math.random() < 0.5 ? -1 : 1;
-      roam = { from: satellite.around, up0: satellite.up, to: satellite.around + way * spread(0.5, Math.min(3, 0.9 + n * 0.2)), up1: spread(0.08, Math.min(1, 0.35 + n * 0.05)), wait: 3.6 - S.sector * 0.5 };
+      const n = Math.min(S.pitch, 9) + S.sector * 7, way = Math.random() < 0.5 ? -1 : 1;
+      roam = { from: satellite.around, up0: satellite.up, to: satellite.around + way * spread(0.5, Math.min(3, 0.9 + n * 0.2)), up1: spread(0.08, Math.min(1, 0.35 + n * 0.05)), wait: (3.6 - S.sector * 0.5) * S.level.wait };
     }
     sound.drive(0.55 + S.sector * 0.12);
-    const touch = input.touch();
-    if (S.nova >= 1) { ui.hint('Nova ready: this one can break anything'); sound.nova(); }
-    else if (S.mode === 'auto') ui.hint(S.pitch < 3 ? (touch ? 'Drag to turn and face the satellite' : 'Turn to face the satellite: A and D, or drag') : '');
-    else ui.hint(S.pitch < 3 || S.sector === 0 ? (touch ? 'Drag to fly the satellite. Tap to throw.' : 'Fly the satellite with WASD or drag. Click or Space to throw.') : '');
+    if (S.nova >= 1) sound.nova();
+    advise();
+  }
+  /** The line of advice under the picture. */
+  function advise() {
+    const early = S.sector === 0 && S.pitch < 3, last = S.pitch === S.pitches.length - 1 && S.sector + 1 < SECTORS.length, { a: throws } = input.pad.names;
+    if (S.phase === 'pitch') { ui.hint(S.pitch < 2 && S.sector === 0 ? words('Tap the ring as it closes', 'Click the ring as it closes, or press Space', `${throws} as the ring closes`) : ''); return; }
+    if (S.phase !== 'ready') return;
+    if (S.nova >= 1) ui.hint('Nova ready: this one can break anything');
+    else if (last) ui.hint('Last pitch here. The next sector is after this one.');
+    else if (!early) ui.hint('');
+    else if (S.mode === 'auto') ui.hint(words('Drag to turn and face the satellite', 'Turn to face the satellite: A and D, or drag', 'Turn to face the satellite: left stick'));
+    else ui.hint(words('Drag to fly the satellite. Tap to throw.', 'Fly the satellite with WASD or drag. Click or Space to throw.', `Fly the satellite with the left stick. ${throws} to throw.`));
   }
   function throwIt() {
     go('pitch');
@@ -67,7 +91,7 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
     muzzle.copy(satellite.muzzle());
     satellite.fire();
     sound.fire(1.4 / ball.seconds);
-    if (S.pitch < 2 && S.sector === 0) ui.hint(input.touch() ? 'Tap the ring as it closes' : 'Click the ring as it closes, or press Space'); else ui.hint('');
+    advise();
     a.copy(muzzle).multiplyScalar(-1).normalize();
     const back = V().copy(a);
     ui.pitch(ball.kind.name);
@@ -110,7 +134,7 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
     comet.position.copy(cross);
     S.combo++;
     S.nova = nova ? 0 : Math.min(1, S.nova + NOVA[kind] * S.bat.nova);
-    S.stats.hits++; if (kind === 'perfect') S.stats.perfect++;
+    S.stats.hits++; count('hits'); if (kind === 'perfect') { S.stats.perfect++; count('perfects'); } if (nova) count('novas');
     ui.mult(multiplier(S.combo)); ui.nova(S.nova); ui.ring(null); ui.aim(null); ui.hint('');
     ui.call(nova ? 'Nova!' : kind === 'perfect' ? 'Perfect!' : kind === 'good' ? (Math.abs(swung.late) < 0.045 ? 'Great' : swung.late < 0 ? 'Good, early' : 'Good, late') : swung.late < 0 ? 'Too early' : 'Too late', nova ? 'nova' : kind);
     sound.crack(name, S.bat.ring, S.bat.fire === 'nuclear');
@@ -121,8 +145,8 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
     sparks.burst(cross, great ? 9 : 4, { speed: 2.6, colors: [f.flame, f.tail], size: 0.24, life: 0.8, gas: true, grow: 2.5, power: 0.16, ahead: 0.1 });
     if (kind !== 'weak') blasts.add(cross, great ? 0.3 : 0.17, f.flame, f.tail, { power: great ? 1 : 0.7, rate: great ? 1.1 : 1.6, life: 3 });
     shake(great ? 0.9 : kind === 'good' ? 0.5 : 0.2);
-    S.flash = calm ? 0.05 : great ? 0.45 : 0.15;
-    S.ink = great && !calm ? 1 : 0;
+    S.flash = !opt().flashing ? 0 : great ? 0.45 : 0.15;
+    S.ink = great && opt().flashing ? 1 : 0;
     film.uniforms.shockP.value = great ? 1 : 0.35; film.uniforms.shockR.value = 0.02;
     // Off it goes: as it was timed, a little up, and then as it is steered.
     // Perfect goes where he faces, just over the satellite; early or late, to one side of it.
@@ -185,7 +209,7 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
     // Dust going by, so that it is seen to be fast.
     for (let n = 0; n < 5; n++) if (Math.random() < wall * 40) { a.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(56).addScaledVector(f.dir, 60 + Math.random() * 60).add(comet.position); sparks.add({ p: a, v: b.copy(f.dir).multiplyScalar(-6), life: 1.1, size: 0.09, color: '#a8c8ff', power: 0.7, stretch: 0.25 }); }
     for (const r of world.rocks) if (r.live && r.p.distanceTo(comet.position) < r.r + 4 + go0) {
-      r.live = false; f.popped++; S.stats.rocks++;
+      r.live = false; f.popped++; S.stats.rocks++; count('rocks');
       add(100); sound.pop(); shake(0.3);
       blasts.add(r.p, r.r * 1.4, comet.fire.flame, comet.fire.tail, { life: 1.6, rate: 2, power: 0.8 });
       sparks.burst(r.p, 26, { speed: 40, colors: ['#d8b090', comet.fire.flame], size: 0.14, life: 0.8, stretch: 0.02, drag: 1, ahead: 0.05 });
@@ -217,14 +241,14 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
     if (p.swallow) {
       // Nothing comes back out of this one, but it pays, and it leaves the bat charged.
       f.stage = 'broken'; f.st = 0; f.energy = 0; f.passed.add(p); f.broke++;
-      S.stats.far = Math.max(S.stats.far, f.gone);
+      S.stats.far = Math.max(S.stats.far, f.gone); count('longest', f.gone * KM);
       p.swallow(); comet.hide();
       S.nova = 1; ui.nova(1); sound.boom(1); sound.nova(); shake(0.7);
       film.uniforms.middle.value.set(0.5, 0.5); film.uniforms.shockP.value = 1; film.uniforms.shockR.value = 0.03;
       ui.broke(`Swallowed by ${p.spec.name.split(',')[0]}`, `+${ui.number(add(p.spec.points + deep(f.gone)))}, and Nova is ready`);
       return;
     }
-    S.stats.far = Math.max(S.stats.far, f.gone);
+    S.stats.far = Math.max(S.stats.far, f.gone); count('longest', f.gone * KM);
     const [one, two] = EXPLOSIONS[p.spec.kind];
     side.copy(hit.at).sub(p.position).normalize();
     sparks.burst(hit.at, 120, { speed: p.radius * 1.5, way: side, cone: 0.9, colors: [one, two, '#ffffff'], size: p.radius * 0.011, life: 1.6, drag: 1.2, stretch: 0.02, power: 1, ahead: 0.1 });
@@ -232,7 +256,7 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
       f.stage = 'cracking'; f.st = 0;
       blasts.add(hit.at, p.radius * 0.2, '#fff0c8', one, { rate: 1.1, life: 2.4 });
       sound.crumble(); shake(0.6);
-      S.flash = calm ? 0.05 : 0.35;
+      S.flash = opt().flashing ? 0.35 : 0;
       comet.group.visible = false;
     } else {
       f.stage = 'held'; f.st = 0;
@@ -251,12 +275,11 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
     p.shatter();
     f.stage = 'broken'; f.st = 0;
     f.broke++; S.stats.planets++;
-    S.broken++; keep('broken', S.broken);
-    const won = BATS.find((o) => o.unlock === S.broken);
+    count('broken');
     f.energy -= p.tough;
     f.passed.add(p); f.target = null;
     S.nova = Math.min(1, S.nova + NOVA.shatter); ui.nova(S.nova);
-    S.flash = calm ? 0.15 : star ? 1 : 0.7; shake(1.2);
+    S.flash = !opt().flashing ? 0.08 : star ? 1 : 0.7; shake(1.2);
     const at = screen(p.position); film.uniforms.middle.value.set(at ? at.x / stage.renderer._width : 0.5, at ? 1 - at.y / stage.renderer._height : 0.5);
     film.uniforms.shockP.value = 1; film.uniforms.shockR.value = 0.05;
     blasts.add(p.position, p.radius * (star ? 1.8 : p.spec.kind === 'galaxy' ? 0.14 : ['board', 'station'].includes(p.spec.kind) ? 0.6 : 1.35), one, two, { ring: !['board', 'station'].includes(p.spec.kind), rate: star ? 0.6 : 0.85, life: 8, power: p.spec.kind === 'galaxy' ? 0.6 : 1.05 });
@@ -265,7 +288,6 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
     sound.boom(star ? 1.8 : 1.15); sound.points(p.spec.points > 8000);
     const got = add(p.spec.points * f.broke + deep(f.gone));
     ui.broke(star ? 'Supernova' : `${p.spec.name.split(',')[0]} ${p.spec.verb ?? 'shattered'}`, `+${ui.number(got)}${f.broke > 1 ? `, ${f.broke} in one swing` : ''}`);
-    if (won) { S.won = won; }
   }
   function smash(dt) {
     const f = flight, p = f.prey;
@@ -285,12 +307,12 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
     const f = flight;
     if (how === 'burnout') {
       const got = add(deep(f.gone));
-      S.stats.far = Math.max(S.stats.far, f.gone);
+      S.stats.far = Math.max(S.stats.far, f.gone); count('longest', f.gone * KM);
       ui.broke(`${ui.number(f.gone * KM)} km`, `Deep space, +${ui.number(got)}`);
       blasts.add(comet.position, 5, comet.fire.flame, comet.fire.ion, { life: 2, rate: 1.4, power: 0.8 });
       comet.hide(); go('fizzled'); return;
     }
-    if (how === 'watch') { ui.broke(); comet.hide(); go('watch'); cut('watch'); captain.play('win', { ease: 0.2 }); if (S.won) { ui.broke(`${S.won.name} bat unlocked`, 'Pick it when you pause, or press B'); ui.bats(S.bat, S.broken); sound.nova(); S.won = null; S.t = -1.4; } return; }
+    if (how === 'watch') { ui.broke(); comet.hide(); go('watch'); cut('watch'); captain.play('win', { ease: 0.2 }); return; }
     next();
   }
   function next() { S.pitch++; ready(); }
@@ -298,8 +320,8 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
   // ------------------------------------------------------------------ between sectors
   function leave() {
     ui.broke(); ui.far(null); ui.hint(''); ui.ring(null); ui.aim(null); comet.hide();
-    const left = SECTORS[S.sector].pitches.length - S.pitch;
-    if (!world.planets.some((p) => p.alive)) { const got = add(8000 + left * 2500); ui.broke('Sector cleared', `+${ui.number(got)}`); }
+    const left = S.pitches.length - S.pitch;
+    if (!world.planets.some((p) => p.alive)) { const got = add(8000 + left * 1200); ui.broke('Sector cleared', `+${ui.number(got)}`); }
     if (S.sector + 1 >= SECTORS.length) { over(); return; }
     jumping = { to: S.sector + 1, done: false };
     go('jump'); cut('jump');
@@ -310,40 +332,73 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
     go('over'); cut('title'); S.face = S.view = 0; satellite.around = 0; satellite.up = 0.14;
     captain.play('win', { ease: 0.4 });
     sound.drive(0.45);
-    const s = S.stats, record = S.score > S.best;
-    if (record) { S.best = S.score; saveBest(S.mode, S.best); }
+    const s = S.stats, d = save.data, medal = medalFor(S.score, S.played, S.stay), first = !d.medals[S.played] && medal, now = `${S.played}.${S.mode}`, record = S.score > (d.best[now] ?? 0);
+    if (record) d.best[now] = S.score;
+    if (medal) d.medals[S.played] = better(d.medals[S.played], medal);
+    count('games'); if (medal === 'gold') count('golds');
+    save.save();
     ui.cine(true);
-    ui.card({ rank: rank(S.score), score: S.score, best: record, stats: [['Planets shattered', s.planets], ['Perfect hits', s.perfect], ['Hits', `${s.hits} of ${s.hits + s.misses}`], ['Longest ball', `${ui.number(s.far * KM)} km`], ['Rocks burst', s.rocks]] });
+    ui.card({ rank: rank(S.score, S.stay), score: S.score, best: record, medal, level: S.played, stay: S.stay, opened: first ? S.played : null, fresh: S.fresh.map((k) => k.split(':')), stats: [['Things shattered', s.planets], ['Perfect hits', s.perfect], ['Hits', `${s.hits} of ${s.hits + s.misses}`], ['Longest ball', `${ui.number(s.far * KM)} km`], ['Rocks burst', s.rocks]] });
   }
-  /** Puts one of BATS in his hands, if it is his to have. */
-  function arm(id) {
-    S.bat = batOf(id, S.broken);
-    captain.take(S.bat.id);
-    ui.bats(S.bat, S.broken);
-    keep('bat', S.bat.id);
+  /** Puts something from the locker on him, or in his hands, or round the satellite. */
+  function put(slot, id) {
+    const o = itemOf(slot, id);
+    if (slot === 'bat') { S.bat = o; captain.take(id); }
+    else if (slot === 'suit') captain.wear(id);
+    else if (slot === 'ball') comet.cover(id);
+    else if (slot === 'field') satellite.tint(o.shows);
+    else { comet.burn(o.fire ?? null); if (S.look) comet.ignite('perfect'); }
+  }
+  function wear(slot, id) {
+    if (!isOpen(save.data, slot, itemOf(slot, id))) return;
+    save.data.loadout[slot] = id; save.save(); put(slot, id);
+  }
+  /** Turns the title's camera on what a shelf of the locker holds; null is back to him. */
+  function show(slot) {
+    if (!['title', 'over'].includes(S.phase)) slot = null;
+    if (slot === S.look) return;
+    S.look = slot;
+    comet.hide(); captain.play(S.phase === 'over' ? 'win' : 'idle', { ease: 0.5 });
+    satellite.around = slot === 'field' ? -0.58 : 0; satellite.up = 0.14;
+    if (slot === 'ball' || slot === 'fire') { comet.ignite('perfect'); comet.heat = comet.wantHeat = slot === 'fire' ? 0.8 : 0; comet.size = comet.wantSize = slot === 'fire' ? 2.4 : 6; comet.spin = slot === 'fire' ? 20 : 0.9; }
+    S.cut = true; S.shotT = 0;
   }
   function begin(mode = S.mode) {
     setMode(mode);
-    S.best = best(S.mode);
+    S.played = save.data.level; S.level = LEVELS[S.played]; S.stay = opt().stay; S.pitches = pitchList(0, S.stay); S.fresh = []; show(null);
     satellite.around = 0; satellite.up = 0.14; S.face = 0; S.view = 0;
     Object.assign(S, { sector: 0, pitch: 0, score: 0, combo: 0, nova: 0, stats: { hits: 0, misses: 0, perfect: 0, planets: 0, far: 0, rocks: 0 } });
     world.enter(0);
-    ui.title(false); ui.closeCard(); ui.score(0); ui.mult(1); ui.nova(0); ui.sector(SECTORS[0].name); ui.balls(SECTORS[0].pitches.length, SECTORS[0].pitches.length);
+    ui.title(false); ui.closeCard(); ui.score(0); ui.mult(1); ui.nova(0); ui.sector(SECTORS[0].name); ui.balls(1, S.stay);
     go('intro'); cut('intro');
     captain.play('stance', { ease: 0.7 });
     sound.drive(0.55);
   }
   /** Who flies the satellite: 'remote', the player, who then calls for the pitch; or 'auto', itself. */
   function setMode(mode) { S.mode = mode; ui.mode(mode); if (S.phase === 'ready') ready(); }
-  function title() { S.face = S.view = 0; satellite.around = 0; satellite.up = 0.14; for (const p of world.planets) ui.tag(p, null); go('title'); cut('title'); comet.hide(); bat.clear(); ui.ring(null); ui.aim(null); ui.broke(); ui.far(null); ui.hint(''); ui.cine(false); ui.closeCard(); ui.title(true); captain.play('idle', { ease: 0.5 }); sound.drive(0.35); }
+  function title() { show(null); S.face = S.view = 0; satellite.around = 0; satellite.up = 0.14; for (const p of world.planets) ui.tag(p, null); go('title'); cut('title'); comet.hide(); bat.clear(); ui.ring(null); ui.aim(null); ui.broke(); ui.far(null); ui.hint(''); ui.cine(false); ui.closeCard(); ui.title(true); captain.play('idle', { ease: 0.5 }); sound.drive(0.35); }
 
   // ------------------------------------------------------------------ the camera
+  /** The locker's own pictures. What is shown stands to the right of the shelves, or, on an upright screen, above them. */
+  function lookAt(t) {
+    const up = camera.aspect < 0.8, W = stage.renderer._width, open = up ? 0 : Math.min(620, W) / W, high = Math.tan(21 * Math.PI / 180), wide = high * camera.aspect;
+    // What it is, how far it reaches across and up, and which way round it is seen from.
+    const [half, rise, u] = { bat: [0.4, 0.62, -0.35 + Math.sin(t * 0.4) * 0.4], suit: [0.62, 1.12, t * 0.45], ball: [0.3, 0.3, -0.2 + Math.sin(t * 0.35) * 0.3], fire: [2.3, 1.3, 0.3], field: [9.6, 5, satellite.around + Math.PI] }[S.look];
+    if (S.look === 'bat') a.set(0, 0.44, 0).applyMatrix4(captain.bat.group.matrixWorld); else if (S.look === 'field') a.copy(satellite.home); else a.set(stand.x, { suit: 0.98, ball: 1.35, fire: 1.1 }[S.look], S.look === 'ball' ? -1.2 : 0);
+    const far = Math.max(half / ((1 - open) * wide), rise / (high * (up ? 0.42 : 1))) * 1.12;
+    wantEye.set(a.x + Math.sin(u) * far, a.y + (S.look === 'field' ? -2 : 0.08), a.z - Math.cos(u) * far);
+    side.set(-Math.cos(u), 0, -Math.sin(u));
+    wantLook.copy(a).addScaledVector(side, -open * wide * far).addScaledVector(UP, up ? -0.58 * high * far : 0);
+  }
+
+  // ------------------------------------------------------------------ what each shot is
   function shoot(wall, dt) {
     S.shotT += wall;
     const t = S.shotT, tall = clamp(1.3 / camera.aspect, 1, 2.2);
     let fov = 42, roll = 0, quick = 6;
     switch (S.shot) {
       case 'title': {
+        if (S.look) { lookAt(t); fov = 42; quick = 5; break; }
         // From out in front and low, and slowly round him, with home behind.
         const u = Math.sin(t * 0.1 + 0.4) * 0.42 - 0.35, far = 3.5 * (tall > 1 ? 1.28 : 1);
         wantEye.set(stand.x + Math.sin(u) * far, 0.72 + Math.sin(t * 0.13) * 0.18, -Math.cos(u) * far);
@@ -371,7 +426,7 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
         side.crossVectors(f.dir, UP).normalize();
         wantEye.copy(comet.position).addScaledVector(f.dir, -d).addScaledVector(UP, 2.1).addScaledVector(side, Math.sin(f.t * 0.9) * 1.1);
         wantLook.copy(comet.position).addScaledVector(f.dir, 26).addScaledVector(UP, 1.2);
-        fov = lerp(50, calm ? 62 : 84, smooth(40, 330, f.speed)); roll = clamp(-input.steer().x * 0.16, -0.2, 0.2); quick = 30; break;
+        fov = lerp(50, opt().rush ? 84 : 62, smooth(40, 330, f.speed)); roll = clamp(-input.steer().x * 0.16, -0.2, 0.2); quick = 30; break;
       }
       case 'wide': {
         const p = hit.planet, r = p.radius, k = smooth(0, 5, t);
@@ -384,7 +439,7 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
         wantEye.copy(stand).addScaledVector(a, -3.1 - t * 0.12); wantEye.y = 0.5 + t * 0.05; b.crossVectors(a, UP).normalize(); wantEye.addScaledVector(b, 0.75);
         wantLook.copy(stand).addScaledVector(a, 30); wantLook.y = wantEye.y + (wantLook.y - wantEye.y) * 0.62 + 1.2; fov = (46 + a.y * 34) * (tall > 1.2 ? 1.15 : 1); quick = 8; break;
       }
-      case 'jump': wantEye.set(0.6, 1.5, 4.4 - t * 0.5); wantLook.set(0, 2.1, -12); fov = 50 + (calm ? 0 : smooth(0.6, 1.9, t) * 45 * (1 - smooth(2.2, 2.9, t))); quick = 8; break;
+      case 'jump': wantEye.set(0.6, 1.5, 4.4 - t * 0.5); wantLook.set(0, 2.1, -12); fov = 50 + (!opt().rush ? 0 : smooth(0.6, 1.9, t) * 45 * (1 - smooth(2.2, 2.9, t))); quick = 8; break;
       default:
     }
     if (S.cut) { eye.copy(wantEye); look.copy(wantLook); lens.fov = fov; lens.roll = roll; S.cut = false; }
@@ -413,9 +468,9 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
     S.flash *= Math.exp(-wall * 5.5);
     S.ink = Math.max(0, S.ink - wall * 9);
     u.flash.value = clamp(S.flash); u.ink.value = S.ink > 0.35 ? 1 : 0;
-    if (chase) { sky.uniforms.warp.value.copy(flight.dir); sky.uniforms.jump.value = calm ? 0 : smooth(480, 2200, flight.speed) * 0.55; } else if (S.phase !== 'jump') sky.uniforms.jump.value = 0;
+    if (chase) { sky.uniforms.warp.value.copy(flight.dir); sky.uniforms.jump.value = !opt().rush ? 0 : smooth(480, 2200, flight.speed) * 0.55; } else if (S.phase !== 'jump') sky.uniforms.jump.value = 0;
     const fast = chase ? smooth(80, 330, flight.speed) : S.phase === 'jump' ? sky.uniforms.jump.value : 0;
-    u.rush.value = calm ? 0 : lerp(u.rush.value, fast * 0.75 + (S.phase === 'impact' && flight.kind !== 'weak' ? 0.35 : 0), damp(6, wall));
+    u.rush.value = !opt().rush ? 0 : lerp(u.rush.value, fast * 0.75 + (S.phase === 'impact' && flight.kind !== 'weak' ? 0.35 : 0), damp(6, wall));
     u.fringe.value = 0.014 + S.trauma * 0.016 + u.rush.value * 0.02;
     if (chase || S.shot === 'jump') u.middle.value.set(0.5, 0.5);
     else if (S.shot === 'impact') { const p = screen(cross); if (p) u.middle.value.set(p.x / stage.renderer._width, 1 - p.y / stage.renderer._height); }
@@ -448,6 +503,7 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
     if (S.phase === 'impact') scale = flight.kind === 'weak' ? 0.6 : S.shotT < 0.13 ? 0.015 : flight.kind === 'good' ? 0.16 : 0.085;
     else if (S.phase === 'smash') scale = flight.stage === 'closing' ? 0.55 : flight.stage === 'cracking' ? 0.6 : flight.stage === 'broken' ? lerp(0.24, 0.9, smooth(0.1, 1.2, flight.st)) : 0.8;
     else if (S.phase === 'pitch' && S.nova >= 1) scale = 0.8;
+    if (!opt().slowmo) scale = Math.max(scale, 0.5);
     if (scale !== S.scale) { S.scale = scale; sound.slow(scale); }
     const dt = wall * scale;
     S.time += dt; S.t += dt;
@@ -505,7 +561,7 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
         line(sky.uniforms.warp.value, S.view, 0.12);
         for (const p of world.planets) if (S.t < 2 && S.t > 0.7) p.group.position.addScaledVector(sky.uniforms.warp.value, -dt * 2400 * S.t);
         film.uniforms.flash.value = 0;
-        if (!jumping.done && S.t > 1.95) { jumping.done = true; S.flash = calm ? 0.2 : 1; S.sector = jumping.to; S.pitch = 0; world.enter(S.sector); ui.sector(SECTORS[S.sector].name); ui.broke(SECTORS[S.sector].name, `Sector ${S.sector + 1} of ${SECTORS.length}`); shake(0.6); }
+        if (!jumping.done && S.t > 1.95) { jumping.done = true; S.flash = opt().flashing ? 1 : 0.2; S.sector = jumping.to; S.pitch = 0; S.pitches = pitchList(S.sector, S.stay); world.enter(S.sector); ui.sector(SECTORS[S.sector].name); ui.broke(SECTORS[S.sector].name, `Sector ${S.sector + 1} of ${SECTORS.length}`); shake(0.6); }
         if (S.t > 4) { j.value = 0; ready(); }
         break;
       }
@@ -514,10 +570,10 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
 
     // Who turns what: by remote the player flies the satellite and he keeps his eye on it; by itself, the player turns him.
     if (S.phase === 'ready' || S.phase === 'pitch' || S.phase === 'missed') {
-      const s = input.stick(), d = input.drag(), hold = S.mode === 'remote' ? S.phase === 'ready' && !S.called : S.phase !== 'missed';
+      const flying = S.mode === 'remote', s = input.stick(flying), d = input.drag(flying), hold = S.mode === 'remote' ? S.phase === 'ready' && !S.called : S.phase !== 'missed';
       push.x = lerp(push.x, hold ? s.x : 0, damp(7, wall)); push.y = lerp(push.y, hold ? s.y : 0, damp(7, wall));
       if (S.mode === 'remote') {
-        satellite.around += push.x * 1.5 * wall + (hold ? d.x * 0.0052 : 0);
+        satellite.around += clamp(push.x, -2, 2) * 1.5 * wall + (hold ? d.x * 0.0052 : 0);
         satellite.up = clamp(satellite.up + push.y * 0.8 * wall - (hold ? d.y * 0.0036 : 0), 0.03, 1.28);
         S.face += wrap(satellite.around - S.face) * damp(9, wall);
         if (S.called || S.phase === 'pitch') S.face += wrap(satellite.around - S.face) * damp(20, wall);
@@ -550,6 +606,14 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
       bat.uniforms.power.value = f ? 1.1 : 0.7; bat.uniforms.time.value += dt;
       bat.showPairs();
     } else bat.mesh.visible = false;
+    if (S.look === 'fire' || S.look === 'ball') {
+      const u = S.time * 2.1, r = S.look === 'fire' ? 1.25 : 0;
+      a.copy(comet.position);
+      comet.position.set(stand.x + Math.sin(u) * r, S.look === 'fire' ? 1.15 + Math.sin(u * 0.5) * 0.35 : 1.35, (r ? 0 : -1.2) - Math.cos(u) * r);
+      if (dt > 0 && comet.group.visible) comet.velocity.copy(comet.position).sub(a).multiplyScalar(r ? 1 / dt : 0);
+      if (!comet.group.visible) { comet.cut(); comet.show(); }
+    }
+    rock.zone.show(opt().zone && (S.phase === 'ready' || S.phase === 'pitch'), S.phase === 'pitch' ? spot.x : null, spot.y);
     world.update(dt, S.time);
     if (S.phase === 'jump') for (const p of world.planets) p.group.visible = S.t < 1.5 || jumping.done;
     shoot(wall, dt);
@@ -584,14 +648,18 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
     ui.update(wall);
   }
 
-  arm(kept.bat);
+  // The zone, from as high to as low as he can square one up.
+  { const [, top, z] = captain.sweetAt(0), [, foot] = captain.sweetAt(1); rock.layZone(0.33, foot - 0.02, top + 0.02, -z); }
+  S.fresh = [];
   const game = {
     S, step, begin, title, swing,
     get flight() { return flight; }, get ball() { return ball; }, get hit() { return hit; },
     get lock() { return lock; },
-    arm,
-    /** The next of the bats that are his. */
-    nextBat() { const mine = BATS.filter((o) => unlocked(o, S.broken)); arm(mine[(mine.indexOf(S.bat) + 1) % mine.length].id); if (S.phase !== 'title') ui.pitch(S.bat.name); },
+    wear, show, advise,
+    /** Everything he has picked, put on again: at the start, and after the progress is erased. */
+    dress() { told = new Set(openItems(save.data)); S.fresh = []; for (const slot of Object.keys(LOCKER)) put(slot, save.data.loadout[slot]); },
+    /** The next, or the last, of the bats that are his. */
+    nextBat(by = 1) { if (S.phase === 'pitch' || S.phase === 'impact') return; const mine = LOCKER.bat.filter((o) => isOpen(save.data, 'bat', o)), n = mine.length; wear('bat', mine[(mine.findIndex((o) => o.id === S.bat.id) + (by < 0 ? n - 1 : 1)) % n].id); if (S.phase !== 'title') ui.pitch(S.bat.name); },
     setMode, swapMode() { setMode(S.mode === 'auto' ? 'remote' : 'auto'); },
     /** A tap, or a key: by remote, the call for the pitch. */
     tap() { if (!S.paused && S.phase === 'ready' && S.mode === 'remote' && S.t > 0.35) S.called = true; },
@@ -605,9 +673,9 @@ export function createGame({ world, ui, sound, input, best = () => 0, saveBest =
     /** Runs on, unseen, to the next pitch: nothing it would have broken is lost. */
     skip() {
       const n = S.pitch, was = S.sector;
-      sound.hush(true);
+      sound.hush(true); quiet = true;
       for (let i = 0; i < 900 && S.pitch === n && S.sector === was && ['smash', 'flight', 'fizzled', 'watch'].includes(S.phase); i++) step(1 / 30);
-      sound.hush(false);
+      sound.hush(false); quiet = false;
     },
     pause(on) { if (['title', 'over'].includes(S.phase)) return; S.paused = on; ui.paused(on); sound.pause(on); },
   };

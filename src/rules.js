@@ -30,4 +30,5 @@ export const multiplier = (combo) => Math.min(5, 1 + Math.floor(combo / 2));
 export const NOVA = Object.freeze({ perfect: 0.34, good: 0.2, weak: 0.06, shatter: 0.12 });
 /** What distance alone is worth. */
 export const deep = (gone) => 3 * gone ** 0.75;
-export function rank(score) { return score >= 1000000 ? 'Galactic MVP' : score >= 600000 ? 'Hall of Famer' : score >= 300000 ? 'All-Star' : score >= 100000 ? 'Slugger' : 'Rookie'; }
+/** What he is called for it, in a game of `stay` pitches a sector. */
+export function rank(score, stay = 7) { const s = score * 7 / stay; return s >= 1000000 ? 'Galactic MVP' : s >= 600000 ? 'Hall of Famer' : s >= 300000 ? 'All-Star' : s >= 100000 ? 'Slugger' : 'Rookie'; }

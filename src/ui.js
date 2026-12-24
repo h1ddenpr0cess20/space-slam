@@ -1,5 +1,5 @@
 /** What is written over the picture. */
-import { BATS, unlocked } from './bats.js';
+import { LEVELS, LEVEL_ORDER, SLOTS, itemOf, levelOpen, medalsAt } from './progress.js';
 
 const $ = (id) => document.getElementById(id);
 const number = (v) => Math.round(v).toLocaleString('en-US');
@@ -11,15 +11,23 @@ export function createUI() {
   const distance = (p) => { const k = Math.hypot(...p.spec.at); return k >= 1000 ? `${(k / 1000).toFixed(1)}M km` : `${Math.round(k / 10) * 10}k km`; };
   const chart = $('radar'), pen = chart.getContext('2d');
   const ui = {
-    /** The bat rack: which he has, which he holds, and what the last of them still wants. */
-    bats(held, broken) {
-      const list = $('rack');
-      if (!list.children.length) for (const b of BATS) { const el = document.createElement('button'); el.type = 'button'; el.value = b.id; el.className = b.id; el.append(document.createElement('i'), b.name); list.append(el); }
-      BATS.forEach((b, i) => { const mine = unlocked(b, broken), el = list.children[i]; el.setAttribute('aria-pressed', String(b === held)); el.disabled = !mine; el.lastChild.textContent = mine ? b.name : `${b.name}: ${b.unlock - broken} to go`; });
-      const locked = BATS.find((b) => !unlocked(b, broken));
-      $('about').textContent = held.about + (locked ? ` Shatter ${locked.unlock - broken} more to unlock the ${locked.name.toLowerCase()} bat.` : '');
+    /** The levels on the title, with a mark for each medal; `pick` is called with the one chosen. */
+    levels(data, pick) {
+      $('levels').replaceChildren(...LEVEL_ORDER.map((id) => {
+        const b = document.createElement('button'), open = levelOpen(data.medals, id), medal = data.medals[id];
+        b.type = 'button'; b.textContent = LEVELS[id].name; b.disabled = !open; b.setAttribute('aria-pressed', String(data.level === id));
+        if (medal) { const i = document.createElement('span'); i.className = `medal ${medal}`; i.textContent = medal; b.append(i); }
+        b.addEventListener('click', () => pick(id));
+        return b;
+      }));
     },
-    rack(where) { $(where).append($('bats')); },
+    toast(text, sub = '') {
+      const t = document.createElement('div'), b = document.createElement('b');
+      b.textContent = text; t.append(b, sub); $('toasts').append(t);
+      while ($('toasts').children.length > 3) $('toasts').firstChild.remove();
+      setTimeout(() => t.classList.add('out'), 4200); setTimeout(() => t.remove(), 4700);
+    },
+    news() {},
     mode(m) { for (const b of $('mode').children) b.setAttribute('aria-pressed', String(b.value === m)); },
     /** The sky from above, with what he faces at the top: how far round each thing is, and (squeezed) how far off. */
     radar(o) {
@@ -41,10 +49,10 @@ export function createUI() {
     loading(part) { $('bar').style.setProperty('--p', part); },
     ready() { $('start').disabled = $('auto').disabled = false; $('startword').textContent = 'Fly it yourself'; },
     failed(text) { $('startword').textContent = 'Can’t start'; $('pitchline').textContent = text; },
-    title(on) { if (on) ui.rack('rack-title'); $('title').classList.toggle('off', !on); $('title').inert = !on; $('bug').hidden = on; $('tools').hidden = on; $('mode').hidden = on; if (on) { ui.radar(null); ui.turn(0); } root.classList.toggle('play', !on); },
+    title(on) { $('title').classList.toggle('off', !on); $('title').inert = !on; $('bug').hidden = on; $('tools').hidden = on; $('mode').hidden = on; if (on) { ui.radar(null); ui.turn(0); } root.classList.toggle('play', !on); },
     cine(on) { root.classList.toggle('cine', on); },
     sector(name) { $('sector').textContent = name; },
-    balls(left, of) { $('balls').innerHTML = Array.from({ length: of }, (_, i) => `<li${i < of - left ? ' class="used"' : ''}></li>`).join(''); $('balls').setAttribute('aria-label', `Pitches left: ${left}`); },
+    balls(n, of) { $('balls').textContent = `Pitch ${n} of ${of}`; },
     score(v) { score = v; },
     mult(m) { $('mult').hidden = m < 2; $('mult').textContent = `×${m}`; },
     nova(v) { $('nova').style.setProperty('--v', Math.min(1, v)); $('nova').classList.toggle('full', v >= 1); $('nova').firstElementChild.textContent = v >= 1 ? 'Nova ready' : 'Nova'; },
@@ -64,15 +72,20 @@ export function createUI() {
       el.style.setProperty('--left', (planet.tough / planet.spec.tough).toFixed(2));
       el.classList.toggle('near', near); el.classList.toggle('locked', locked);
     },
-    card({ rank, score: s, best, stats }) {
+    card({ rank, score: s, best, stats, medal, level, stay, opened, fresh }) {
       $('cardtitle').textContent = rank;
       $('cardscore').textContent = `${number(s)} points${best ? ', your best yet' : ''}`;
       $('stats').replaceChildren(...stats.flatMap(([k, v]) => { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; return [dt, dd]; }));
-      ui.rack('rack-card'); $('card').hidden = false; $('bug').hidden = $('tools').hidden = $('mode').hidden = true; root.classList.remove('play');
+      const next = LEVELS[LEVEL_ORDER[LEVEL_ORDER.indexOf(level) + 1]], need = medalsAt(level, stay);
+      $('cardmedal').textContent = medal ? `${medal[0].toUpperCase()}${medal.slice(1)} medal at ${LEVELS[level].name}${opened && next ? `. ${next.name} is open!` : ''}` : `${number(need.bronze)} wins bronze at ${LEVELS[level].name}`;
+      $('cardmedal').className = medal ?? '';
+      $('fresh').hidden = !fresh.length;
+      $('fresh').textContent = `New in the locker: ${fresh.slice(0, 4).map(([slot, id]) => `${itemOf(slot, id).name} (${SLOTS[slot].toLowerCase()})`).join(', ')}${fresh.length > 4 ? ` and ${fresh.length - 4} more` : ''}`;
+      $('card').hidden = false; $('bug').hidden = $('tools').hidden = $('mode').hidden = true; root.classList.remove('play');
       $('again').focus({ preventScroll: true });
     },
     closeCard() { $('card').hidden = true; $('mode').hidden = false; $('tools').hidden = $('bug').hidden = false; },
-    paused(on) { if (on) ui.rack('rack-paused'); $('paused').hidden = !on; root.classList.toggle('play', !on); if (on) $('resume').focus({ preventScroll: true }); },
+    paused(on) { $('paused').hidden = !on; root.classList.toggle('play', !on); if (on) $('resume').focus({ preventScroll: true }); },
     update(dt) { if (shown !== score) { shown += (score - shown) * Math.min(1, dt * 7); if (Math.abs(score - shown) < 1) shown = score; $('score').textContent = number(shown); } },
     number,
   };

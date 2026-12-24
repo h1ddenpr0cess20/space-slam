@@ -1,7 +1,7 @@
 /** Every sound in it, and the music, made on the spot. (Nothing carries sound out there; his helmet makes it up for him.) */
 
 export function createSound() {
-  let ctx = null, hushed = false, master, bus, music, lowpass, echo, noise, muted = false, timer = 0, beat = 0, next = 0, want = 0.35, heat = 0.35;
+  let ctx = null, hushed = false, master, bus, music, lowpass, echo, noise, muted = false, level = { music: 0.8, sfx: 0.9 }, timer = 0, beat = 0, next = 0, want = 0.35, heat = 0.35;
   const on = () => ctx && ctx.state === 'running' && !muted && !hushed;
   function start() {
     if (ctx) { ctx.resume?.(); return; }
@@ -12,8 +12,8 @@ export function createSound() {
     const squeeze = ctx.createDynamicsCompressor(); squeeze.threshold.value = -14; squeeze.ratio.value = 5;
     master.connect(squeeze).connect(ctx.destination);
     lowpass = ctx.createBiquadFilter(); lowpass.type = 'lowpass'; lowpass.frequency.value = 18000; lowpass.connect(master);
-    bus = ctx.createGain(); bus.connect(lowpass);
-    music = ctx.createGain(); music.gain.value = 0.34; music.connect(lowpass);
+    bus = ctx.createGain(); bus.gain.value = level.sfx / 0.9; bus.connect(lowpass);
+    music = ctx.createGain(); music.gain.value = 0.425 * level.music; music.connect(lowpass);
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const n = noise.getChannelData(0); for (let i = 0; i < n.length; i++) n[i] = Math.random() * 2 - 1;
     // A big empty room for all of it.
@@ -63,6 +63,11 @@ export function createSound() {
     get muted() { return muted; },
     mute(yes) { muted = yes; if (master) master.gain.setTargetAtTime(yes ? 0 : 0.8, ctx.currentTime, 0.03); },
     pause(yes) { if (ctx) yes ? ctx.suspend() : ctx.resume(); },
+    /** How loud the music and the effects are, 0 to 1 each. */
+    levels(l) { level = { ...l }; if (ctx) { bus.gain.setTargetAtTime(l.sfx / 0.9, ctx.currentTime, 0.03); music.gain.setTargetAtTime(0.425 * l.music, ctx.currentTime, 0.03); } },
+    /** It is on, but the browser is waiting for a click to let it be heard. */
+    get waiting() { return Boolean(ctx) && ctx.state !== 'running'; },
+    unlock: say(() => [79, 83, 86, 91].forEach((n, i) => tone({ t: ctx.currentTime + i * 0.08, type: 'triangle', from: hz(n), down: 0.35, peak: 0.16 }))),
     /** How hard the music goes, 0 to 1. */
     drive(v) { want = v; },
     /** Slow motion muffles it. */

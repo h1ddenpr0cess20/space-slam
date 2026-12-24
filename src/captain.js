@@ -15,6 +15,18 @@ async function unpack() {
   return { header, view: (Type, [at, count]) => new Type(buffer, start + at, count) };
 }
 
+function picture(bitmap, { srgb, repeat }) {
+  const t = new GFX.Texture(bitmap);
+  t.flipY = false;
+  if (srgb) t.colorSpace = GFX.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = GFX.RepeatWrapping;
+  t.generateMipmaps = true;
+  t.minFilter = GFX.LinearMipmapLinearFilter;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+
 /** Where the swing is in its track: the coil done, the bat square to the pitch, the swing spent. */
 export const CLIP = Object.freeze({ loaded: 0.3, contact: 0.396, through: 0.62 });
 /** How long the swing takes from the click to the ball, and from there to its end. */
@@ -24,15 +36,7 @@ export async function createCaptain() {
   const { header, view } = await unpack();
   const textures = await Promise.all(header.images.map(async (i) => {
     const bitmap = await createImageBitmap(new Blob([view(Uint8Array, i.bytes)], { type: 'image/webp' }), { imageOrientation: i.flipY ? 'flipY' : 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-    const t = new GFX.Texture(bitmap);
-    t.flipY = false;
-    t.colorSpace = i.srgb ? GFX.SRGBColorSpace : t.colorSpace;
-    if (i.repeat) t.wrapS = t.wrapT = GFX.RepeatWrapping;
-    t.generateMipmaps = true;
-    t.minFilter = GFX.LinearMipmapLinearFilter;
-    t.anisotropy = 8;
-    t.needsUpdate = true;
-    return t;
+    return picture(bitmap, i);
   }));
   const materials = header.materials.map(({ name, color, emissive, sheenColor, subsurfaceColor, map, normalMap, ormMap, bumpMap, normalScale, ...rest }) => {
     const m = new GFX.MeshPhysicalMaterial({ name, ...rest });
@@ -66,6 +70,26 @@ export async function createCaptain() {
       soft.push({ rest: { position: P, normal: N, skinIndex: view(Uint8Array, m.bones), skinWeight: Float32Array.from(view(Uint8Array, m.weights), (v) => v / 255) }, position, normal });
       body.add(mesh);
     }
+  }
+  // As he was baked, so that he can be put back in it.
+  const plain = materials.map((m) => ({ color: m.color.clone(), emissive: m.emissive.clone(), sheenColor: m.sheenColor?.clone(), map: m.map })), printed = new Map();
+  let suit = 'captains';
+  /** Puts him in another of SUITS. */
+  async function wear(id) {
+    suit = id;
+    const looks = id === 'captains' ? {} : (await import('./captain-suits.js')).default[id] ?? {};
+    const maps = await Promise.all(Object.entries(looks).filter(([, l]) => l.map).map(async ([i, l]) => {
+      const key = `${id}|${i}`;
+      if (!printed.has(key)) {
+        const from = plain[i].map, info = header.images[header.materials[i].map], blob = new Blob([Uint8Array.from(atob(l.map), (c) => c.charCodeAt(0))], { type: 'image/webp' });
+        printed.set(key, picture(await createImageBitmap(blob, { imageOrientation: info.flipY ? 'flipY' : 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), { srgb: true, repeat: from.wrapS === GFX.RepeatWrapping }));
+      }
+      return [i, printed.get(key)];
+    }));
+    // (Another may have been picked while this one was on its way.)
+    if (suit !== id) return;
+    materials.forEach((m, i) => { const was = plain[i], l = looks[i] ?? {}; for (const k of ['color', 'emissive', 'sheenColor']) if (was[k]) { m[k].copy(was[k]); if (l[k]) m[k].setRGB(...l[k]); } m.map = was.map; });
+    for (const [i, map] of maps) materials[i].map = map;
   }
   const glow = materials.filter((m) => m.name.startsWith('glow'));
 
@@ -108,7 +132,7 @@ export async function createCaptain() {
   const high = sweetAt(0), low = sweetAt(1);
 
   const me = {
-    group, sweetAt,
+    group, sweetAt, wear,
     get bat() { return bat; },
     /** Puts another bat in his hands: one of the engine's alloys. */
     take(alloy) {

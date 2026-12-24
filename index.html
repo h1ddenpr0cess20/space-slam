@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Space Slam</title>
-<meta name="claude:search" content="Space Slam is a cinematic 3D baseball game. Captain Claude, a ballplayer in a pinstriped spacesuit, stands on an asteroid and bats against a satellite that pitches. Fly the satellite by remote to aim anywhere in the sky, or let it roam and turn to face it. Turn the ball into a comet, steer it, and shatter planets, stations and distant galaxies. Mouse, touch, keyboard or gamepad.">
+<meta name="claude:search" content="Space Slam is a cinematic 3D baseball game. Captain Claude, a ballplayer in a pinstriped spacesuit, stands on an asteroid and bats against a satellite that pitches. Fly the satellite by remote to aim anywhere in the sky, or let it roam and turn to face it. Turn the ball into a comet, steer it, and shatter planets, stations and distant galaxies. Win medals to open faster levels, and unlock bats, suits, comets and force fields. Mouse, touch, keyboard or controller.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#05070f">
 <link rel="stylesheet" href="./src/style.css">
@@ -17,7 +17,7 @@
 
   <div id="bug" hidden>
     <div class="score"><b id="score">0</b><span id="mult" hidden>×2</span></div>
-    <div class="line"><span id="sector"></span><ol id="balls" aria-label="Pitches left"></ol></div>
+    <div class="line"><span id="sector"></span><span id="balls"></span></div>
     <div class="nova" id="nova"><span>Nova</span><div><i></i></div></div>
   </div>
   <div class="tools" id="tools" hidden>
@@ -36,26 +36,33 @@
   <section id="title" class="title">
     <h1><span>Space</span> <span>Slam</span></h1>
     <p id="pitchline">Captain Claude, one bat, and a satellite that pitches. Hit it hard enough and planets break.</p>
-    <div id="rack-title"><div id="bats" class="bats"><div id="rack" role="group" aria-label="Bat"></div><p id="about"></p></div></div>
+    <div id="levels" class="seg" role="group" aria-label="Level"></div>
     <div class="go">
       <div><button id="start" type="button" class="big" disabled><span id="startword">Loading</span><i id="bar"></i></button><p>You fly the satellite by remote, so you pick what gets hit.</p></div>
       <div><button id="auto" type="button" class="big second" disabled><span>Auto</span></button><p>It roams the sky by itself. Turn to face it in time.</p></div>
     </div>
+    <nav class="links"><button type="button" data-open="locker">Locker</button><button type="button" data-open="options">Options</button><button type="button" data-open="stats">Stats</button><button type="button" data-open="controls">Controls</button></nav>
   </section>
 
   <section id="card" class="card" hidden aria-labelledby="cardtitle">
     <h2 id="cardtitle"></h2>
     <p id="cardscore"></p>
+    <p id="cardmedal"></p>
     <dl id="stats"></dl>
-    <div id="rack-card"></div>
+    <p id="fresh" hidden></p>
     <button id="again" type="button" class="big"><span>Play again</span></button>
+    <nav class="links"><button type="button" data-open="locker">Locker</button><button type="button" data-open="play">Levels</button><button type="button" data-open="options">Options</button><button type="button" id="home">Title</button></nav>
   </section>
   <section id="paused" class="card" hidden aria-labelledby="pausedtitle">
     <h2 id="pausedtitle">Paused</h2>
-    <div id="rack-paused"></div>
     <button id="resume" type="button" class="big"><span>Resume</span></button>
-    <button id="quit" type="button" class="plain">Start over</button>
+    <nav class="links"><button type="button" data-open="locker">Locker</button><button type="button" data-open="options">Options</button><button type="button" data-open="controls">Controls</button><button id="quit" type="button">Quit to title</button></nav>
   </section>
+  <section id="menu" class="menu" hidden role="dialog" aria-label="Menu">
+    <div class="menuhead"><div id="menutabs" role="tablist"></div><button id="menuback" type="button">Back</button></div>
+    <div id="menubody"></div>
+  </section>
+  <div id="toasts" role="status"></div>
 </main>
 <script type="module" src="./src/main.js"></script>
 </body>

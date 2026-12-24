@@ -108,7 +108,7 @@ export function createSatellite() {
   field.renderOrder = 3;
   const inside = new GFX.Matrix4();
 
-  let was = 0, lean = 0, recoil = 0, time = 0, charge = 0;
+  let tinted = '#c8f4ff', was = 0, lean = 0, recoil = 0, time = 0, charge = 0;
   const home = new GFX.Vector3(), tip = new GFX.Vector3();
   const me = {
     group, home,
@@ -117,6 +117,8 @@ export function createSatellite() {
     /** How ready it is to throw, 0 to 1. */
     charge: 0,
     fire() { recoil = 1; me.charge = 0; charge = 1.6; },
+    /** The color of its field. */
+    tint([a, b]) { tinted = b; shield.colorA.value.set(a); shield.colorB.value.set(b); },
     /** Something has gone into its field, near `point`: it flares there, and the wave runs round it. */
     strike(point, color) {
       field.updateWorldMatrix(true, false);
@@ -128,7 +130,7 @@ export function createSatellite() {
     muzzle() { mouth.updateWorldMatrix(true, false); return tip.setFromMatrixPosition(mouth.matrixWorld); },
     update(dt) {
       time += dt;
-      shield.time.value += dt; shield.age.value += dt;
+      shield.time.value += dt; shield.age.value += dt; if (shield.age.value > 4) shield.colorB.value.set(tinted);
       // It opens as the throw winds up, and closes behind the ball.
       shield.open.value += (Math.min(1, me.charge * 1.4 + (recoil > 0.15 ? 1 : 0)) - shield.open.value) * damp(7, dt);
       recoil *= Math.exp(-dt * 7);
